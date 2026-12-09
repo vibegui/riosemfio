@@ -52,3 +52,10 @@ test("fromCritique flags leftovers, a changed place, over-renovation and low sco
   expect(fromCritique({ ...good, quality: { score: 2 } }).needs_review).toBe(false); // 5 is enough
   expect(fromCritique({}).flags).toEqual(["wires_remaining", "bare_poles_remaining", "not_same_place", "low_score"]);
 });
+
+test("Street View / watermarked captures are not publishable even if safe", () => {
+  const base = { is_rio: { noul: 0.9 }, safe: { noul: 0.95 }, has_wires: { noul: 0.9 }, wires: { score: 4 }, chaos: { score: 2 }, beauty: { score: 2 } };
+  expect(fromJev({ ...base, third_party: { noul: 0.2 } }).ok).toBe(true);
+  expect(fromJev({ ...base, third_party: { noul: 0.85 } }).ok).toBe(false);
+  expect(eligible(fromJev({ ...base, third_party: { noul: 0.85 } }))).toBe(false);
+});
