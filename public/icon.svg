@@ -1,7 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#0A3B2C"/>
-  <circle cx="44" cy="20" r="9" fill="#FFD23F"/>
-  <path d="M6 30 Q18 44 28 34" fill="none" stroke="#FF3D8B" stroke-width="5" stroke-linecap="round"/>
-  <path d="M36 34 Q46 26 58 38" fill="none" stroke="#FF3D8B" stroke-width="5" stroke-linecap="round"/>
-  <path d="M4 58 L18 40 L26 48 L36 36 L48 50 L60 42 L60 64 L4 64Z" fill="#C6FF3D"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Rio sem Fio">
+  <clipPath id="c"><rect width="64" height="64" rx="14"/></clipPath>
+  <g clip-path="url(#c)" fill="none" stroke-width="8.4">
+    <rect width="64" height="64" fill="#FF3D8B" stroke="none"/>
+    <circle cx="32" cy="31" r="19" fill="#FFD23F" stroke="none"/>
+    <defs><path id="w" d="M-32 35C-26 35-22 45-16 45S-6 35 0 35 10 45 16 45 26 35 32 35 42 45 48 45 58 35 64 35 74 45 80 45 90 35 96 35"/></defs>
+    <use href="#w" stroke="#0A3B2C"/>
+    <use href="#w" y="8" stroke="#FFF7E8"/>
+    <use href="#w" y="16" stroke="#0A3B2C"/>
+    <use href="#w" y="24" stroke="#FFF7E8"/>
+    <use href="#w" y="32" stroke="#0A3B2C"/>
+  </g>
 </svg>
