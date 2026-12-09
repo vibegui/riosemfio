@@ -22,20 +22,74 @@ async function loadGallery() {
 function card(p) {
   const fig = document.createElement("figure");
   fig.className = "card";
-  fig.innerHTML = `<div class="ba" style="--x:50%">
+  fig.innerHTML = `<div class="ba" tabindex="0" role="slider" aria-label="Comparar antes e depois"
+      aria-valuemin="0" aria-valuemax="100">
       <img class="before" loading="lazy" alt="Antes: foto original com fios">
       <img class="after" loading="lazy" alt="Depois: a mesma foto sem fios">
-      <span class="bar"></span><span class="lbl l1">ANTES</span><span class="lbl l2">DEPOIS</span>
-      <input type="range" min="0" max="100" value="50" aria-label="Comparar antes e depois">
+      <span class="bar"></span><span class="knob" aria-hidden="true"></span>
+      <span class="lbl l1">antes</span><span class="lbl l2">depois</span>
+    </div>
+    <div class="seg" role="group" aria-label="Ver foto">
+      <button type="button" data-x="100">Antes</button><button type="button" data-x="0">Depois</button>
     </div>
     <figcaption><span class="cap"></span><span class="tags"></span></figcaption>`;
   $(".before", fig).src = `/img/o/${p.id}`;
   $(".after", fig).src = `/img/g/${p.id}`;
   $(".cap", fig).textContent = p.caption || "Rio de Janeiro";
   $(".tags", fig).textContent = `fio ${p.score_wires}/10`;
-  const ba = $(".ba", fig);
-  $("input", fig).addEventListener("input", (e) => ba.style.setProperty("--x", e.target.value + "%"));
+  compare(fig);
   return fig;
+}
+
+/** Before/after: drag the divider, tap the photo or the Antes/Depois buttons to flip. x = % of "antes" showing. */
+function compare(fig) {
+  const ba = $(".ba", fig);
+  const btns = fig.querySelectorAll(".seg button");
+  let x = 50;
+  const set = (v, anim) => {
+    x = Math.max(0, Math.min(100, Math.round(v)));
+    ba.classList.toggle("anim", !!anim);
+    ba.style.setProperty("--x", x + "%");
+    ba.setAttribute("aria-valuenow", x);
+    ba.setAttribute("aria-valuetext", x === 100 ? "antes" : x === 0 ? "depois" : `${100 - x}% depois`);
+    btns.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.x) === x)));
+  };
+  const flip = () => set(x === 0 ? 100 : 0, true);
+  set(50);
+
+  btns.forEach((b) => b.addEventListener("click", () => set(Number(b.dataset.x), true)));
+
+  // Tap = flip, horizontal drag = slide. touch-action: pan-y keeps vertical scroll native.
+  let start = null, dragging = false;
+  const at = (e) => ((e.clientX - ba.getBoundingClientRect().left) / ba.clientWidth) * 100;
+  ba.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    start = e.clientX;
+    dragging = false;
+  });
+  ba.addEventListener("pointermove", (e) => {
+    if (start === null) return;
+    if (!dragging && Math.abs(e.clientX - start) < 6) return;
+    if (!dragging) (dragging = true), ba.setPointerCapture(e.pointerId), ba.classList.add("drag");
+    set(at(e));
+  });
+  const end = (e) => {
+    if (start !== null && !dragging && e.type === "pointerup") flip();
+    start = null;
+    dragging = false;
+    ba.classList.remove("drag");
+  };
+  ba.addEventListener("pointerup", end);
+  ba.addEventListener("pointercancel", end);
+
+  ba.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 20 : 5;
+    const k = { ArrowLeft: x - step, ArrowDown: x - step, ArrowRight: x + step, ArrowUp: x + step, Home: 0, End: 100 }[e.key];
+    if (k !== undefined) set(k, e.key === "Home" || e.key === "End");
+    else if (e.key === "Enter" || e.key === " ") flip();
+    else return;
+    e.preventDefault();
+  });
 }
 
 // ---------- upload ----------

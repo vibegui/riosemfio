@@ -51,17 +51,44 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .card .tags { color: var(--lime); font-size: 13px; white-space: nowrap; }
 .empty { color: var(--dim); font-weight: 600; }
 
-/* before/after: the "depois" image sits on top, clipped by the slider */
-.ba { position: relative; aspect-ratio: 4 / 3; background: #000; touch-action: pan-y; }
-.ba img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-drag: none; }
-.ba .after { clip-path: inset(0 0 0 var(--x, 50%)); }
-.ba .bar { position: absolute; top: 0; bottom: 0; left: var(--x, 50%); width: 4px; margin-left: -2px; background: var(--lime); pointer-events: none; }
-.ba .bar::after { content: "⟷"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 42px; height: 42px;
-  border-radius: 50%; background: var(--lime); color: #0a3b2c; display: grid; place-items: center; font-weight: 900; }
-.ba input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; margin: 0; }
-.ba .lbl { position: absolute; top: 10px; padding: 3px 10px; border-radius: 999px; font: 900 12px var(--display); pointer-events: none; }
+/* before/after: "depois" sits on top, clipped from the left by --x (the % of "antes" showing) */
+.ba { --x: 50%; position: relative; aspect-ratio: 4 / 3; background: #000; touch-action: pan-y; cursor: ew-resize;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; outline: none; }
+.ba img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; pointer-events: none; }
+.ba .after { clip-path: inset(0 0 0 var(--x)); }
+.ba .bar { position: absolute; top: 0; bottom: 0; left: var(--x); width: 3px; margin-left: -1.5px; background: var(--lime);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); pointer-events: none; }
+/* knob follows the bar but stays fully inside the photo at 0% / 100% */
+.ba .knob { position: absolute; top: 50%; left: clamp(26px, var(--x), calc(100% - 26px)); pointer-events: none; width: 46px; height: 46px; transform: translate(-50%, -50%);
+  border-radius: 50%; background: var(--lime); border: 3px solid #0a3b2c; box-shadow: 0 4px 14px rgba(0, 0, 0, .4);
+  transition: transform .15s; }
+/* two chevrons, drawn in CSS so they scale crisp */
+.ba .knob::before, .ba .knob::after { content: ""; position: absolute; top: 50%; width: 8px; height: 8px;
+  border: solid #0a3b2c; border-width: 0 0 3px 3px; }
+.ba .knob::before { left: 9px; transform: translateY(-50%) rotate(45deg); }
+.ba .knob::after { right: 9px; transform: translateY(-50%) rotate(-135deg); }
+.ba.drag .knob, .ba:focus-visible .knob { transform: translate(-50%, -50%) scale(1.12); }
+.ba:focus-visible { box-shadow: inset 0 0 0 3px var(--sun); }
+.ba.anim .after { transition: clip-path .45s cubic-bezier(.6, 0, .2, 1); }
+.ba.anim .bar, .ba.anim .knob { transition: transform .15s, left .45s cubic-bezier(.6, 0, .2, 1); }
+.ba .lbl { position: absolute; top: 10px; padding: 3px 10px; border-radius: 999px; font: 900 11px/1.5 var(--display);
+  letter-spacing: .02em; pointer-events: none; transition: opacity .2s; }
 .ba .l1 { left: 10px; background: var(--ink); color: #111; }
 .ba .l2 { right: 10px; background: var(--pink); color: #fff; }
+/* hide a label when its side is fully covered */
+.ba[aria-valuenow="0"] .l1, .ba[aria-valuenow="100"] .l2 { opacity: 0; }
+
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 12px 14px 0; padding: 4px; border-radius: 999px;
+  background: #0a3b2c; border: 2px solid color-mix(in srgb, var(--ink) 25%, transparent); }
+.seg button { height: 40px; border: 0; border-radius: 999px; background: none; color: var(--ink); font-weight: 800;
+  transition: background .2s, color .2s; }
+.seg button[aria-pressed="true"] { background: var(--lime); color: #0a3b2c; }
+.seg button[data-x="100"][aria-pressed="true"] { background: var(--ink); color: #111; }
+.seg button:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ba.anim .after, .ba.anim .bar, .ba .knob, .ba .lbl, .seg button { transition: none; }
+}
 
 .why { padding: 30px 0 50px; max-width: 680px; }
 .link { background: none; border: 0; padding: 0; color: var(--pink); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
