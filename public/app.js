@@ -161,7 +161,7 @@ const DOUBLE_MS = 200;
 function compare(fig, onDouble, onSwitch) {
   const ba = $(".ba", fig);
   const btns = fig.querySelectorAll(".seg button");
-  let x = 50;
+  let x = 100; // start on "antes": the first tap reveals the transformation
   const set = (v, anim) => {
     x = Math.max(0, Math.min(100, Math.round(v)));
     ba.classList.toggle("anim", !!anim);
@@ -171,8 +171,8 @@ function compare(fig, onDouble, onSwitch) {
     btns.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.x) === x)));
   };
   const flip = () => set(x === 0 ? 100 : 0, true);
-  set(50);
-  let shown = null; // side last counted; the 50/50 start counts as neither
+  set(100);
+  let shown = "antes"; // side last counted; the first reveal of "depois" counts
   const commit = () => {
     const side = x > 50 ? "antes" : x < 50 ? "depois" : null;
     if (side && side !== shown) (shown = side), onSwitch?.();
@@ -181,7 +181,7 @@ function compare(fig, onDouble, onSwitch) {
   btns.forEach((b) => b.addEventListener("click", () => (set(Number(b.dataset.x), true), commit())));
 
   // Tap = flip, double tap = like, horizontal drag = slide. touch-action: pan-y keeps vertical scroll native.
-  let start = null, dragging = false, dragFrom = 50, tapTimer = 0, second = false;
+  let start = null, dragging = false, dragFrom = 100, tapTimer = 0, second = false;
   const at = (e) => ((e.clientX - ba.getBoundingClientRect().left) / ba.clientWidth) * 100;
   ba.addEventListener("pointerdown", (e) => {
     if (e.button) return;

@@ -54,7 +54,7 @@ function shareBar(el, id) {
 function baSlider(fig) {
   const ba = fig.querySelector(".ba");
   const btns = fig.querySelectorAll(".seg button");
-  let x = 50, start = null, dragging = false;
+  let x = 100, start = null, dragging = false;
   const set = (v, anim) => {
     x = Math.max(0, Math.min(100, Math.round(v)));
     ba.classList.toggle("anim", !!anim);
@@ -63,7 +63,7 @@ function baSlider(fig) {
     ba.setAttribute("aria-valuetext", x === 100 ? "antes" : x === 0 ? "depois" : `${100 - x}% depois`);
     btns.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.x) === x)));
   };
-  set(50);
+  set(100);
   btns.forEach((b) => b.addEventListener("click", () => set(Number(b.dataset.x), true)));
   ba.addEventListener("pointerdown", (e) => ((start = e.clientX), (dragging = false)));
   ba.addEventListener("pointermove", (e) => {
