@@ -8,6 +8,7 @@
     "check": "tsc --noEmit",
     "test": "bun test",
     "fmt": "prettier --write src public tests",
+    "migrate": "wrangler d1 migrations apply riosemfio --remote",
     "deploy": "wrangler d1 migrations apply riosemfio --remote && wrangler deploy",
     "db:local": "wrangler d1 migrations apply riosemfio --local"
   },
