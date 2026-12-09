@@ -19,6 +19,8 @@ Before changing `GENERATE_PROMPT` read `docs/generation-lessons.md`; append new 
 (Jev's self-critique sets `needs_review`) and bump `PROMPT_VERSION`. Redo one: `POST /admin/generate/:id?force=1`
 (still one `gen` unit). Critique calls are capped by `DAILY_CRITIQUE_CAP` (default `DAILY_GEN_CAP`).
 
+Copy: pt-BR carioca, 'você' (never 'tu'), positive/aspirational, no 'Zurique'.
+
 ## Rules that keep it from going viral-broke
 - `DAILY_GEN_CAP` (100, raised by Gui on 2026-12-09; ~US$4/day max) is taken atomically in D1 **before** each paid OpenRouter image call and never
   given back. Failures count. Never add a path that calls the image model without `take(env, "gen", cap)`.

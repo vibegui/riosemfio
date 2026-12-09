@@ -147,13 +147,13 @@ function locateCurrentPlace() {
   const token = Symbol();
   currentPlaceRequest = token;
   useCurrentPlace.disabled = true;
-  placeSearchMessage.textContent = "Buscando tua localização…";
+  placeSearchMessage.textContent = "Buscando sua localização…";
   navigator.geolocation.getCurrentPosition(({ coords }) => {
     if (currentPlaceRequest !== token) return;
     cancelCurrentPlace();
     const position = [coords.latitude, coords.longitude];
     if (!L.latLngBounds(CITY_BOUNDS).contains(position)) {
-      placeSearchMessage.textContent = "Tu não tá no Rio agora. Marca no mapa onde a foto foi tirada.";
+      placeSearchMessage.textContent = "Você não está no Rio agora. Marca no mapa onde a foto foi tirada.";
       return;
     }
     placeSearchMessage.textContent = "";

@@ -235,10 +235,10 @@ const openResult = $("#open-photo-result");
 const reduceUploadMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const PHOTO_STORAGE_KEY = "riosemfio:photo";
 const PHOTO_STATUS = {
-  uploading: { step: 0, pending: true, title: "Enviando tua foto", detail: "Em andamento" },
-  queued: { step: 1, pending: true, title: "Conferindo tua foto", detail: "Em análise", message: "A gente confere se é uma rua do Rio com fios à vista." },
-  classified: { step: 2, pending: true, title: "Tua foto entrou na fila", detail: "Na fila", message: "A foto foi aprovada. A geração segue o limite diário." },
-  generated: { step: 3, title: "Tua foto ficou pronta!" },
+  uploading: { step: 0, pending: true, title: "Enviando sua foto", detail: "Em andamento" },
+  queued: { step: 1, pending: true, title: "Conferindo sua foto", detail: "Em análise", message: "A gente confere se é uma rua do Rio com fios à vista." },
+  classified: { step: 2, pending: true, title: "Sua foto entrou na fila", detail: "Na fila", message: "A foto foi aprovada. A geração segue o limite diário." },
+  generated: { step: 3, title: "Sua foto ficou pronta!" },
   rejected: { step: 1, title: "Essa foto não entrou", detail: "Recusada", message: "Valeu! Manda uma rua do Rio com fios visíveis e sem rosto em destaque." },
   failed: { step: 2, title: "O processamento parou", detail: "Interrompido", message: "Não conseguimos processar essa foto. Tenta enviar outra." },
   missing: { step: -1, title: "Essa foto não está mais disponível", message: "Quer mandar outra?" },
@@ -268,7 +268,7 @@ function showUploadStatus(status, message, completedStep) {
     const detail = complete ? "Concluído" : current ? state.detail : "Aguardando";
     if (uploadStepDetails[index].textContent !== detail) uploadStepDetails[index].textContent = detail;
   });
-  const title = state?.title || (status === "restoring" ? "Buscando tua última foto" : "Confira o envio");
+  const title = state?.title || (status === "restoring" ? "Buscando sua última foto" : "Confira o envio");
   const text = message || state?.message || "";
   if (uploadTitle.textContent !== title) uploadTitle.textContent = title;
   if (uploadMessage.textContent !== text) uploadMessage.textContent = text;
@@ -369,7 +369,7 @@ function schedulePoll(photo, delay) {
   clearTimeout(pollTimer);
   photo.polls = (photo.polls || 0) + 1;
   if (photo.polls > MAX_POLLS) {
-    showUploadStatus(photo.status, "Tua foto segue com a gente. Volta mais tarde pra ver o resultado.");
+    showUploadStatus(photo.status, "Sua foto segue com a gente. Volta mais tarde pra ver o resultado.");
     progress.classList.remove("is-pending");
     return;
   }
@@ -395,7 +395,7 @@ async function pollPhoto(photo) {
   if (photo !== trackedPhoto || uploading) return;
   const status = data?.status === "removed" ? "missing" : data?.status;
   if (!Object.hasOwn(PHOTO_STATUS, status)) {
-    showUploadStatus(photo.status, "Tua foto foi recebida. Tentando atualizar o status…");
+    showUploadStatus(photo.status, "Sua foto foi recebida. Tentando atualizar o status…");
     schedulePoll(photo, 10000);
     return;
   }
