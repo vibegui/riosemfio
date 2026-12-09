@@ -93,6 +93,10 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .why { padding: 30px 0 50px; max-width: 680px; }
 .link { background: none; border: 0; padding: 0; color: var(--pink); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
 .foot { text-align: center; color: var(--dim); font-size: 13px; padding: 24px 18px max(24px, env(safe-area-inset-bottom)); }
+.foot p { margin: 10px 0 0; }
+.foot .deco { display: inline-block; color: var(--ink); text-decoration: none; font-size: 14px; padding: 8px 14px; border: 1px solid rgba(255,247,232,.18); border-radius: 999px; transition: border-color .2s, background .2s; }
+.foot .deco b { font-weight: 800; }
+.foot .deco:hover, .foot .deco:focus-visible { border-color: var(--lime); background: rgba(198,255,61,.08); }
 
 /* Pix modal: pattern from mapadoroubosp (dialog, choose, QR + copia e cola, "agora não") */
 .pix { width: min(400px, 100% - 28px); max-height: calc(100dvh - 28px); overflow: auto; background: var(--ink); color: #111;
