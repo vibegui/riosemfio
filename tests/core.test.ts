@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { dayKey, eligible, findImage, parseScores, sniffImage } from "../src/core";
+import { MIN_WIRES, dayKey, eligible, findImage, fromJev, sniffImage } from "../src/core";
 
 test("dayKey uses Rio time", () => {
   expect(dayKey(Date.UTC(2026, 11, 10, 2, 0))).toBe("2026-12-09"); // 23h in Rio
@@ -14,13 +14,17 @@ test("sniffImage by magic bytes", () => {
   expect(sniffImage(new TextEncoder().encode("<svg onload=alert(1)>"))).toBeNull();
 });
 
-test("parseScores tolerates prose and clamps", () => {
-  const s = parseScores('Sure! {"is_rio": true, "ok": true, "wires": 14, "chaos": "7", "beauty": 8, "caption": "Lapa"}');
-  expect(s).toEqual({ is_rio: true, ok: true, wires: 10, chaos: 7, beauty: 8, caption: "Lapa" });
-  expect(eligible(s!)).toBe(true);
-  expect(eligible({ ...s!, ok: false })).toBe(false);
-  expect(parseScores("no json here")).toBeNull();
-  expect(parseScores({ is_rio: true })).toBeNull();
+test("fromJev maps probabilities and 0-4 scores to booleans and 0-10", () => {
+  const a = { is_rio: { noul: 0.96 }, safe: { noul: 0.89 }, has_wires: { noul: 0.99 }, wires: { score: 3.15 }, chaos: { score: 2.83 }, beauty: { score: 1.83 } };
+  const s = fromJev(a, ' "Fios na Lapa" ');
+  expect(s).toEqual({ is_rio: true, ok: true, wires: 8, chaos: 7, beauty: 5, caption: "Fios na Lapa" });
+  expect(eligible(s)).toBe(true);
+  expect(eligible(fromJev({ ...a, safe: { noul: 0.59 } }))).toBe(false); // below YES
+  expect(eligible(fromJev({ ...a, is_rio: { noul: 0.05 } }))).toBe(false);
+  expect(fromJev({ ...a, has_wires: { noul: 0.1 } }).wires).toBe(0); // no wires wins over the score
+  expect(fromJev({ ...a, wires: { score: 1.2 } }).wires).toBeLessThan(MIN_WIRES);
+  expect(fromJev({ wires: { score: 99 }, has_wires: { noul: 1 } }).wires).toBe(10); // clamped
+  expect(fromJev({})).toEqual({ is_rio: false, ok: false, wires: 0, chaos: 0, beauty: 0, caption: "" });
 });
 
 test("findImage reads the OpenRouter image data URL", () => {

@@ -27,34 +27,40 @@ export type Scores = {
   caption: string;
 };
 
-const clamp = (n: unknown) => Math.max(0, Math.min(10, Math.round(Number(n) || 0)));
+/** Jev (TypeSafe decision model on OpenRouter) judges every photo with these typed questions. */
+export const YES = 0.6; // noul probability that counts as "yes"
+export const MIN_WIRES = 4; // 0-10, wires needed to be worth generating
+const levels = (...l: string[]) => l;
+export const JUDGE_QUESTIONS = {
+  is_rio: { type: "noul", instructions: "The photo is an outdoor urban scene plausibly in Rio de Janeiro, Brazil (streets, favelas, Centro, Zona Sul or Zona Norte, beaches with the city behind)." },
+  safe: { type: "noul", instructions: "The photo is safe to publish: no nudity, violence, gore, minors in focus, a person's face as the main subject, or hate symbols." },
+  has_wires: { type: "noul", instructions: "Exposed overhead electrical or telecom wires or cables are visible in the photo." },
+  wires: { type: "score", instructions: "How much exposed overhead electrical or telecom wiring is visible?", criteria: levels("No exposed wires at all", "A few thin wires, barely noticeable", "Several wires clearly visible", "Many wires, a prominent part of the scene", "A dense tangled mess of wires dominating the sky") },
+  chaos: { type: "score", instructions: "How visually cluttered is the scene (signs, wires, improvised structures, trash)?", criteria: levels("Clean and orderly", "Slightly cluttered", "Moderately cluttered", "Very cluttered", "Extreme visual chaos") },
+  beauty: { type: "score", instructions: "How striking, photogenic or iconic is the photo?", criteria: levels("Dull, blurry or badly framed", "Ordinary snapshot", "Pleasant photo", "Striking photo", "Iconic, stunning photo") },
+} as const;
+export type JevAnswers = Record<string, { noul?: number | null; score?: number | null } | undefined>;
 
-/** Parse the vision model's answer. Accepts an object or text containing one JSON object. */
-export function parseScores(raw: unknown): Scores | null {
-  let o: any = raw;
-  if (typeof raw === "string") {
-    const m = raw.match(/\{[\s\S]*\}/);
-    if (!m) return null;
-    try {
-      o = JSON.parse(m[0]);
-    } catch {
-      return null;
-    }
-  }
-  if (!o || typeof o !== "object" || !("wires" in o)) return null;
+/** Jev score (0..levels-1) → the 0-10 integer the DB columns keep. */
+const to10 = (q: "wires" | "chaos" | "beauty", a: JevAnswers) =>
+  Math.max(0, Math.min(10, Math.round(((a[q]?.score ?? 0) / (JUDGE_QUESTIONS[q].criteria.length - 1)) * 10)));
+const yes = (q: "is_rio" | "safe" | "has_wires", a: JevAnswers) => (a[q]?.noul ?? 0) >= YES;
+
+/** Map Jev's answers to Scores. Missing answers count as "no" / 0. No wires per has_wires = wires 0. */
+export function fromJev(a: JevAnswers, caption = ""): Scores {
   return {
-    is_rio: o.is_rio === true || o.is_rio === "true",
-    ok: o.ok === true || o.ok === "true",
-    wires: clamp(o.wires),
-    chaos: clamp(o.chaos),
-    beauty: clamp(o.beauty),
-    caption: String(o.caption ?? "").slice(0, 140),
+    is_rio: yes("is_rio", a),
+    ok: yes("safe", a),
+    wires: yes("has_wires", a) ? to10("wires", a) : 0,
+    chaos: to10("chaos", a),
+    beauty: to10("beauty", a),
+    caption: caption.trim().replace(/^["“]|["”]$/g, "").slice(0, 140),
   };
 }
 
 /** A photo is worth generating only if it is Rio, safe, and has wires to remove. */
 export function eligible(s: Scores): boolean {
-  return s.is_rio && s.ok && s.wires >= 4;
+  return s.is_rio && s.ok && s.wires >= MIN_WIRES;
 }
 
 /** Admin debug: one line saying why a photo is (not) a generation candidate, per eligible() and RANK_SQL. */
@@ -63,8 +69,8 @@ export function why(p: { status: string; is_rio: number | null; ok: number | nul
   if (p.status === "generated") return "já gerada";
   if (p.score_wires == null) return p.status === "failed" ? `falhou: ${p.error ?? "?"}` : "ainda não avaliada";
   if (!p.is_rio) return "não parece Rio";
-  if (!p.ok) return "não é segura (rosto, texto, nudez ou violência)";
-  if (p.score_wires < 4) return `poucos fios (${p.score_wires}/10, precisa ≥ 4)`;
+  if (!p.ok) return "não é segura (nudez, violência, rosto em foco, menores ou ódio)";
+  if (p.score_wires < MIN_WIRES) return `poucos fios (${p.score_wires}/10, precisa ≥ ${MIN_WIRES})`;
   const rank = (p.score_beauty ?? 0) * 2 + p.score_wires + (p.score_chaos ?? 0);
   const tail = p.status === "rejected" ? " · rejeitada pelo admin" : p.status === "failed" ? ` · falhou: ${p.error ?? "?"}` : "";
   return `elegível · rank ${rank} (beleza×2 + fios + caos)${tail}`;
@@ -80,14 +86,7 @@ export function findImage(o: unknown): { data: string; mime: string } | null {
   return m ? { mime: m[1], data: m[2] } : null;
 }
 
-export const CLASSIFY_PROMPT = `You judge street photos for a project that imagines Rio de Janeiro without exposed electrical wires.
-Answer ONLY one JSON object:
-{"is_rio": bool, "ok": bool, "wires": 0-10, "chaos": 0-10, "beauty": 0-10, "caption": "short Portuguese caption"}
-- is_rio: plausibly an outdoor urban scene in Rio de Janeiro (streets, favelas, Centro, Zona Sul/Norte, beaches with city behind).
-- ok: false if it shows nudity, violence, a person's face as the main subject, documents, screenshots, memes or text-heavy images.
-- wires: how much exposed overhead electrical/telecom wiring is visible (0 none, 10 a tangled mess dominating the sky).
-- chaos: overall visual clutter (signs, wires, improvised structures, trash).
-- beauty: how striking, photogenic or iconic the photo is.`;
+export const CAPTION_PROMPT = "Write one short caption in Brazilian Portuguese (at most 10 words) for this street photo. Answer with the caption only.";
 
 export const GENERATE_PROMPT = `Edit this exact photo of Rio de Janeiro. Keep the same camera angle, framing, light, weather, people, buildings and landmarks.
 Remove every exposed overhead electrical and telecom wire, tangled cable and improvised connection, as if all wiring were buried underground.

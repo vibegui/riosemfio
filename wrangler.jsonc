@@ -9,7 +9,8 @@
     "DAILY_GEN_CAP": "20",        // hard cap on generated images per day (BRT)
     "DAILY_UPLOAD_CAP": "500",    // hard cap on uploads (= vision calls) per day
     "GEN_PER_CRON": "3",          // max generations per cron tick
-    "CLASSIFY_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "JUDGE_MODEL": "~typesafe/jev-latest", // OpenRouter Decisions model that scores every photo
+    "CAPTION_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct", // Workers AI, Portuguese caption only
     "IMAGE_MODEL": "google/gemini-nano-banana-3", // OpenRouter model id
     "ADMIN_EMAILS": "gui@deco.cx" // deco.chat identities allowed on /mcp (besides ADMIN_TOKEN)
   },
@@ -23,6 +24,7 @@
   ],
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "riosemfio-photos" }],
   "ai": { "binding": "AI" },
+  "images": { "binding": "IMAGES" }, // resizes originals to Jev's 1568 px limit
   "ratelimits": [
     { "name": "UPLOAD_LIMIT", "namespace_id": "4101", "simple": { "limit": 5, "period": 60 } },
     { "name": "PIX_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }

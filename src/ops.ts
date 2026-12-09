@@ -1,17 +1,19 @@
 // Worker logic shared by the HTTP routes (src/index.ts) and the admin MCP (src/mcp.ts): budgets, AI calls, moderation.
-import { CLASSIFY_PROMPT, GENERATE_PROMPT, RANK_SQL, dayKey, eligible, findImage, parseScores } from "./core";
+import { CAPTION_PROMPT, GENERATE_PROMPT, JUDGE_QUESTIONS, type JevAnswers, RANK_SQL, dayKey, eligible, findImage, fromJev } from "./core";
 
 export type Env = {
   DB: D1Database;
   PHOTOS: R2Bucket;
   AI: Ai;
+  IMAGES: ImagesBinding;
   ASSETS: Fetcher;
   UPLOAD_LIMIT: RateLimit;
   PIX_LIMIT: RateLimit;
   DAILY_GEN_CAP: string;
   DAILY_UPLOAD_CAP: string;
   GEN_PER_CRON: string;
-  CLASSIFY_MODEL: string;
+  JUDGE_MODEL: string; // Jev on OpenRouter's Decisions API
+  CAPTION_MODEL: string; // Workers AI, Portuguese caption only
   IMAGE_MODEL: string;
   ADMIN_EMAILS?: string; // deco.chat identities allowed on /mcp
   ADMIN_TOKEN?: string;
@@ -39,34 +41,58 @@ export const b64 = (buf: ArrayBuffer) => Buffer.from(buf).toString("base64");
 
 // ---------- AI ----------
 
+/** Jev reads 256-1568 px per side, JPEG/PNG only, no EXIF rotation: normalize every original to that. */
+async function judgeImage(env: Env, obj: R2ObjectBody) {
+  const out = await env.IMAGES.input(obj.body)
+    .transform({ width: 1568, height: 1568, fit: "scale-down" })
+    .output({ format: "image/jpeg", quality: 85 });
+  return `data:image/jpeg;base64,${b64(await out.response().arrayBuffer())}`;
+}
+
+async function judge(env: Env, url: string) {
+  if (!env.OPENROUTER_API_KEY) throw new Error("no OPENROUTER_API_KEY");
+  const res = await fetch("https://openrouter.ai/api/alpha/decisions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json", "HTTP-Referer": "https://riosemfio.com", "X-Title": "Rio sem Fio" },
+    body: JSON.stringify({ model: env.JUDGE_MODEL, state: ["A photo uploaded to Rio sem Fio:", { type: "image_url", image_url: { url } }], questions: JUDGE_QUESTIONS }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`jev ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const o = (await res.json()) as { model?: string; answers?: JevAnswers; usage?: { cost?: number } };
+  if (!o.answers) throw new Error("jev returned no answers");
+  return o;
+}
+
+/** Caption is decoration: a failure here never fails the classification. */
+async function caption(env: Env, url: string) {
+  try {
+    const out = (await env.AI.run(env.CAPTION_MODEL as any, {
+      messages: [{ role: "user", content: [{ type: "text", text: CAPTION_PROMPT }, { type: "image_url", image_url: { url } }] }],
+      max_tokens: 60,
+      temperature: 0,
+    } as any)) as { response?: unknown };
+    return typeof out?.response === "string" ? out.response : "";
+  } catch (e) {
+    console.error("caption failed", String(e));
+    return "";
+  }
+}
+
 export async function classify(env: Env, id: string) {
-  const row = await env.DB.prepare("SELECT r2_key, mime FROM photos WHERE id = ?").bind(id).first<{ r2_key: string; mime: string }>();
+  const row = await env.DB.prepare("SELECT r2_key FROM photos WHERE id = ?").bind(id).first<{ r2_key: string }>();
   if (!row) return;
   try {
     const obj = await env.PHOTOS.get(row.r2_key);
     if (!obj) throw new Error("original missing");
-    const url = `data:${row.mime};base64,${b64(await obj.arrayBuffer())}`;
-    const out = (await env.AI.run(env.CLASSIFY_MODEL as any, {
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: CLASSIFY_PROMPT },
-            { type: "image_url", image_url: { url } },
-          ],
-        },
-      ],
-      max_tokens: 300,
-      temperature: 0,
-    } as any)) as { response?: unknown };
-    const raw = (typeof out?.response === "string" ? out.response : JSON.stringify(out?.response ?? null)).slice(0, 4000);
-    await env.DB.prepare("UPDATE photos SET raw = ? WHERE id = ?").bind(raw, id).run();
-    const s = parseScores(out?.response);
-    if (!s) throw new Error(`unparseable: ${raw.slice(0, 200)}`);
+    const url = await judgeImage(env, obj);
+    const [jev, text] = await Promise.all([judge(env, url), caption(env, url)]);
+    const raw = JSON.stringify({ model: jev.model, answers: jev.answers, cost: jev.usage?.cost }).slice(0, 8000);
+    const s = fromJev(jev.answers!, text);
+    // A reclassified photo already in the gallery stays there: only the scores change.
     await env.DB.prepare(
-      `UPDATE photos SET status = ?, is_rio = ?, ok = ?, score_wires = ?, score_chaos = ?, score_beauty = ?, caption = ?, error = NULL WHERE id = ?`,
+      `UPDATE photos SET status = CASE WHEN status = 'generated' THEN status ELSE ? END, is_rio = ?, ok = ?, score_wires = ?, score_chaos = ?, score_beauty = ?, caption = ?, raw = ?, error = NULL WHERE id = ?`,
     )
-      .bind(eligible(s) ? "classified" : "rejected", +s.is_rio, +s.ok, s.wires, s.chaos, s.beauty, s.caption, id)
+      .bind(eligible(s) ? "classified" : "rejected", +s.is_rio, +s.ok, s.wires, s.chaos, s.beauty, s.caption, raw, id)
       .run();
   } catch (e) {
     // Mark failed: never retried automatically, so a broken upstream cannot cause a retry storm.

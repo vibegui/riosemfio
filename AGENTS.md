@@ -2,7 +2,8 @@
 
 deco.chat room: e77e7d7478bb (`.deco-chat`).
 
-Rio sem Fio: people upload photos of Rio; Workers AI scores them (Rio? safe? wires, chaos, beauty);
+Rio sem Fio: people upload photos of Rio; Jev (`JUDGE_MODEL`, TypeSafe decision model on OpenRouter's `/api/alpha/decisions`)
+judges them (Rio? safe? wires, chaos, beauty; image resized to ≤1568 px by the Images binding), Workers AI writes the caption;
 an hourly cron sends the best-ranked ones to Nano Banana 3 via OpenRouter (`IMAGE_MODEL`), which returns the same photo
 without exposed wires ("Zurique Tropical"). Gallery shows before/after. Pix donations via AbacatePay.
 
@@ -13,7 +14,7 @@ account (`account_id` in `wrangler.jsonc`).
 ## Rules that keep it from going viral-broke
 - `DAILY_GEN_CAP` (default 20) is taken atomically in D1 **before** each paid OpenRouter image call and never
   given back. Failures count. Never add a path that calls the image model without `take(env, "gen", cap)`.
-- `DAILY_UPLOAD_CAP` bounds vision calls; uploads are also rate-limited per IP and Origin-checked.
+- `DAILY_UPLOAD_CAP` bounds judge (Jev) calls; uploads are also rate-limited per IP and Origin-checked.
 - Failed classify/generate is marked `failed` and never retried automatically (no retry storms).
 - Images are served only when `status = 'generated'` and not test. Originals stay private otherwise.
 - Test uploads: header `x-riosemfio-test: 1` sets `is_test = 1`, excluded from gallery and cron.
