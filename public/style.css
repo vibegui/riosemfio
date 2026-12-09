@@ -48,6 +48,8 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .gallery { display: grid; gap: 22px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
 .card { margin: 0; background: #072a1f; border-radius: 22px; overflow: hidden; border: 3px solid var(--ink); }
 .card figcaption { padding: 12px 14px; display: flex; justify-content: space-between; gap: 10px; font-weight: 600; }
+.card .credit { display: block; padding: 0 14px 10px; font-size: 11px; opacity: 0.6; color: inherit; text-decoration: none; }
+.card .credit[href]:hover { opacity: 1; text-decoration: underline; }
 .card .tags { color: var(--lime); font-size: 13px; white-space: nowrap; }
 .empty { color: var(--dim); font-weight: 600; }
 

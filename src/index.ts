@@ -81,7 +81,7 @@ app.get("/api/photo/:id", async (c) => {
 
 app.get("/api/gallery", async (c) => {
   const rows = await c.env.DB.prepare(
-    `SELECT id, caption, score_wires, score_chaos, score_beauty FROM photos
+    `SELECT id, caption, score_wires, score_chaos, score_beauty, credit, credit_url FROM photos
      WHERE status = 'generated' AND is_test = 0 ORDER BY generated_at DESC LIMIT 60`,
   ).all();
   const today = await used(c.env, "gen");
@@ -149,6 +149,14 @@ app.post("/admin/classify/:id", async (c) => {
   return c.json({ result, ...(await c.env.DB.prepare("SELECT status, error FROM photos WHERE id = ?").bind(c.req.param("id")).first()) });
 });
 app.post("/admin/reject/:id", async (c) => c.json({ ok: await reject(c.env, c.req.param("id")) }));
+app.post("/admin/credit/:id", async (c) => {
+  const b = await c.req.json<{ credit?: string; credit_url?: string }>().catch(() => ({}) as { credit?: string; credit_url?: string });
+  const credit = b.credit?.trim().slice(0, 200) || null;
+  const url = b.credit_url?.trim() || null;
+  if (url && !/^https:\/\/[^\s"<>]+$/.test(url)) return c.json({ error: "credit_url must be https" }, 400);
+  const r = await c.env.DB.prepare("UPDATE photos SET credit = ?, credit_url = ? WHERE id = ?").bind(credit, url, c.req.param("id")).run();
+  return c.json({ ok: r.meta.changes > 0 });
+});
 app.post("/admin/tick", async (c) => c.json(await tick(c.env)));
 
 // ---------- admin MCP (deco.chat identity in ADMIN_EMAILS, or ADMIN_TOKEN) ----------

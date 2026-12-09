@@ -37,6 +37,11 @@ function card(p) {
   $(".after", fig).src = `/img/g/${p.id}`;
   $(".cap", fig).textContent = p.caption || "Rio de Janeiro";
   $(".tags", fig).textContent = `fio ${p.score_wires}/10`;
+  if (p.credit) {
+    const a = Object.assign(document.createElement("a"), { className: "credit", textContent: p.credit, target: "_blank", rel: "noopener" });
+    if (p.credit_url) a.href = p.credit_url;
+    fig.append(a);
+  }
   compare(fig);
   return fig;
 }

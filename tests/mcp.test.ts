@@ -143,3 +143,15 @@ test("analytics: 30 days of zeros plus today's counts, estimate flagged", async 
   expect(a.today.gen).toBe(2);
   expect(a.pix.stored).toBe(false);
 });
+
+test("credit: admin sets it (https only), gallery returns it", async () => {
+  const { env } = setup();
+  const req = (body: object, auth = TOKEN) =>
+    worker.fetch(new Request("https://riosemfio.com/admin/credit/c", { method: "POST", headers: { authorization: `Bearer ${auth}` }, body: JSON.stringify(body) }), env, ctx);
+  expect((await req({ credit: "Foto: X" }, "nope")).status).toBe(401);
+  expect((await req({ credit: "Foto: X", credit_url: "javascript:alert(1)" })).status).toBe(400);
+  const url = "https://commons.wikimedia.org/wiki/File:A.jpg";
+  expect(await (await req({ credit: "Foto: X · CC BY 4.0", credit_url: url })).json()).toEqual({ ok: true });
+  const g = (await (await worker.fetch(new Request("https://riosemfio.com/api/gallery"), env, ctx)).json()) as any;
+  expect(g.photos[0]).toMatchObject({ id: "c", credit: "Foto: X · CC BY 4.0", credit_url: url });
+});
