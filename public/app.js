@@ -224,25 +224,45 @@ function compare(fig, onDouble, onSwitch) {
 const progress = $("#upload-progress");
 const uploadCopy = $(".upload-copy", progress);
 const uploadTitle = $("#up-title");
+const uploadSub = $("#up-sub");
 const uploadMessage = $("#up-msg");
+const uploadMessageSr = $("#up-msg-sr");
 const uploadThumbnail = $("#upload-thumbnail");
 const uploadTrack = $(".upload-steps", progress);
 const uploadSteps = [...uploadTrack.children];
 const uploadStepDetails = uploadSteps.map((step) => $(".upload-step-detail", step));
+const uploadAgain = $("#upload-again");
+const uploadAgainLabel = $("#upload-again-label");
 const fileInput = $("#file");
 const photoResult = $("#photo-result");
 const openResult = $("#open-photo-result");
 const reduceUploadMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const PHOTO_STORAGE_KEY = "riosemfio:photo";
+// Short title + sub live in the chip; the longer note only shows in the queue and error states.
+// *text* is rendered bold. step: index of the current bar (4 = all done); bad: current bar is the one that stopped.
 const PHOTO_STATUS = {
-  uploading: { step: 0, pending: true, title: "Enviando sua foto", detail: "Em andamento" },
-  queued: { step: 1, pending: true, title: "Conferindo sua foto", detail: "Em análise", message: "A gente confere se é uma rua do Rio com fios à vista." },
-  classified: { step: 2, pending: true, title: "Sua foto entrou na fila", detail: "Na fila", message: "A foto foi aprovada. A geração segue o limite diário." },
-  generated: { step: 3, title: "Sua foto ficou pronta!" },
-  rejected: { step: 1, title: "Essa foto não entrou", detail: "Recusada", message: "Valeu! Manda uma rua do Rio com fios visíveis e sem rosto em destaque." },
-  failed: { step: 2, title: "O processamento parou", detail: "Interrompido", message: "Não conseguimos processar essa foto. Tenta enviar outra." },
-  missing: { step: -1, title: "Essa foto não está mais disponível", message: "Quer mandar outra?" },
+  uploading: { step: 0, pending: true, title: "Enviando sua foto", sub: "Leva uns segundinhos" },
+  queued: { step: 1, pending: true, title: "Conferindo sua foto", sub: "Rua do Rio, fio à vista?" },
+  classified: {
+    step: 2, pending: true, title: "Na fila pra sumir o fio", sub: "*Pode ficar pronta só amanhã*",
+    message: "Sua foto foi aprovada. A gente gera um tanto de fotos por dia; quando o limite de hoje enche, a sua passa pra amanhã. *Pode fechar a página:* ela fica salva neste aparelho e aparece aqui quando você voltar.",
+  },
+  generated: { step: 4, title: "Fio sumiu!", sub: "Sua foto ficou pronta" },
+  rejected: {
+    step: 1, bad: true, again: "Mandar outra foto", title: "Essa não entrou", sub: "Precisa de rua do Rio com fio",
+    message: "Valeu! Manda uma foto de rua do Rio com fios visíveis e sem rosto em destaque.",
+  },
+  failed: {
+    step: 2, bad: true, again: "Enviar de novo", title: "O processamento parou", sub: "Erro do nosso lado",
+    message: "Não conseguimos processar essa foto. Tenta mandar de novo ou escolhe outra.",
+  },
+  missing: { step: -1, again: "Mandar outra foto", title: "Foto não encontrada", sub: "Ela não está mais disponível", message: "Quer mandar outra?" },
 };
+const EXTRA_STATUS = {
+  restoring: { step: -1, title: "Buscando sua foto", sub: "Só um instante" },
+  error: { step: -1, again: "Tentar de novo", title: "Não deu pra enviar", sub: "Confere a foto e tenta de novo" },
+};
+const STEP_DETAIL = { done: "concluída", now: "em andamento", bad: "parou aqui", todo: "aguardando" };
 let trackedPhoto;
 let pollTimer;
 let pixTimer;
@@ -250,32 +270,48 @@ let uploading = false;
 let readyPhoto;
 let thumbnailUrl;
 
+function setRichText(el, text) {
+  if (el.dataset.text === text) return;
+  el.dataset.text = text;
+  el.replaceChildren(...text.split("*").map((part, i) => {
+    if (!(i % 2)) return part;
+    const bold = document.createElement("b");
+    bold.textContent = part;
+    return bold;
+  }));
+}
+
 function showUploadStatus(status, message, completedStep) {
-  const state = PHOTO_STATUS[status];
-  const activeStep = completedStep ?? state?.step ?? -1;
+  const state = PHOTO_STATUS[status] || EXTRA_STATUS[status] || EXTRA_STATUS.error;
+  const activeStep = completedStep ?? state.step;
   const changed = !progress.hidden && progress.dataset.state !== status;
   progress.hidden = false;
   progress.dataset.state = status;
-  progress.classList.toggle("is-pending", Boolean(state?.pending));
+  progress.classList.toggle("is-pending", Boolean(state.pending || status === "restoring"));
   uploadTrack.hidden = activeStep < 0;
   openResult.hidden = status !== "generated";
+  uploadAgain.hidden = !state.again;
+  if (state.again && uploadAgainLabel.textContent !== state.again) uploadAgainLabel.textContent = state.again;
   uploadSteps.forEach((step, index) => {
-    const complete = index < activeStep;
-    const current = index === activeStep;
-    step.classList.toggle("complete", complete);
-    if (current) step.setAttribute("aria-current", "step");
+    const kind = index < activeStep ? "done" : index === activeStep ? (state.bad ? "bad" : "now") : "todo";
+    step.dataset.step = kind;
+    if (kind === "now" || kind === "bad") step.setAttribute("aria-current", "step");
     else step.removeAttribute("aria-current");
-    const detail = complete ? "Concluído" : current ? state.detail : "Aguardando";
+    const detail = `: ${STEP_DETAIL[kind]}`;
     if (uploadStepDetails[index].textContent !== detail) uploadStepDetails[index].textContent = detail;
   });
-  const title = state?.title || (status === "restoring" ? "Buscando sua última foto" : "Confira o envio");
-  const text = message || state?.message || "";
-  if (uploadTitle.textContent !== title) uploadTitle.textContent = title;
-  if (uploadMessage.textContent !== text) uploadMessage.textContent = text;
-  if (changed && progress.classList.contains("in-view") && !document.hidden && !reduceUploadMotion.matches) {
-    uploadCopy.animate([{ opacity: .55, transform: "translateY(4px)" }, { opacity: 1, transform: "translateY(0)" }], {
-      duration: 220, easing: "cubic-bezier(.16, 1, .3, 1)",
-    });
+  const text = message || state.message || "";
+  if (uploadTitle.textContent !== state.title) uploadTitle.textContent = state.title;
+  setRichText(uploadSub, state.sub);
+  setRichText(uploadMessage, text);
+  const spoken = text.replaceAll("*", "");
+  if (uploadMessageSr.textContent !== spoken) uploadMessageSr.textContent = spoken;
+  if (changed && progress.classList.contains("in-view") && !document.hidden) {
+    // Reduced motion keeps the crossfade (it marks the change) and drops the movement.
+    const from = reduceUploadMotion.matches ? { opacity: .55 } : { opacity: .55, transform: "translateY(4px)" };
+    const to = reduceUploadMotion.matches ? { opacity: 1 } : { opacity: 1, transform: "translateY(0)" };
+    uploadCopy.getAnimations().forEach((animation) => animation.cancel());
+    uploadCopy.animate([from, to], { duration: 220, easing: "cubic-bezier(.16, 1, .3, 1)" });
   }
 }
 
@@ -441,6 +477,9 @@ function showPhotoComparison(photo) {
 }
 
 openResult.addEventListener("click", showPhotoResult);
+uploadAgain.addEventListener("click", () => {
+  if (!fileInput.disabled) fileInput.click();
+});
 photoResult.addEventListener("close", () => openResult.focus({ preventScroll: true }));
 progress.classList.toggle("page-hidden", document.hidden);
 document.addEventListener("visibilitychange", () => {

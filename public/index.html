@@ -99,21 +99,40 @@
         </footer>
       </dialog>
       <div class="upload-progress" id="upload-progress" hidden>
-        <div class="upload-summary">
-          <img id="upload-thumbnail" class="upload-thumbnail" alt="" hidden>
+        <div class="upload-chip">
+          <span class="upload-thumb" aria-hidden="true"><img id="upload-thumbnail" class="upload-thumbnail" alt="" hidden></span>
           <div class="upload-copy" role="status" aria-atomic="true">
             <p id="up-title" class="upload-title"></p>
-            <p id="up-msg" class="upload-note"></p>
+            <p id="up-sub" class="upload-sub"></p>
+            <span id="up-msg-sr" class="sr-only"></span>
+          </div>
+          <div class="upload-end">
+            <span class="upload-dot" aria-hidden="true"></span>
+            <svg class="upload-icon icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></svg>
+            <svg class="upload-icon icon-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            <svg class="upload-icon icon-redo" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4.5h4.5"/></svg>
+            <button type="button" id="open-photo-result" class="upload-see" aria-label="Ver antes e depois" hidden>
+              <svg class="upload-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              Ver
+            </button>
           </div>
         </div>
         <ol class="upload-steps" aria-label="Etapas da foto">
-          <li><span class="upload-node" aria-hidden="true"></span><strong>Envio</strong><span class="upload-step-detail"></span></li>
-          <li><span class="upload-node" aria-hidden="true"></span><strong>Análise</strong><span class="upload-step-detail"></span></li>
-          <li><span class="upload-node" aria-hidden="true"></span><strong>Resultado</strong><span class="upload-step-detail"></span></li>
+          <li><span class="upload-bar" aria-hidden="true"></span>Envio<span class="sr-only upload-step-detail"></span></li>
+          <li><span class="upload-bar" aria-hidden="true"></span>Análise<span class="sr-only upload-step-detail"></span></li>
+          <li><span class="upload-bar" aria-hidden="true"></span>Fila<span class="sr-only upload-step-detail"></span></li>
+          <li><span class="upload-bar" aria-hidden="true"></span>Pronta<span class="sr-only upload-step-detail"></span></li>
         </ol>
+        <p id="up-msg" class="upload-note" aria-hidden="true"></p>
         <div class="upload-actions">
-          <button type="button" id="open-photo-result" class="pill lime" hidden>Ver antes e depois</button>
-          <a id="open-photo-map" class="link" href="#mapa-das-fotos" hidden>Ver no mapa</a>
+          <button type="button" id="upload-again" class="upload-action" hidden>
+            <svg class="upload-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18V6M6.5 11.5L12 6l5.5 5.5"/></svg>
+            <span id="upload-again-label">Mandar outra foto</span>
+          </button>
+          <a id="open-photo-map" class="upload-action ghost" href="#mapa-das-fotos" hidden>
+            <svg class="upload-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>
+            Ver no mapa
+          </a>
         </div>
       </div>
     </form>
