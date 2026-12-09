@@ -308,20 +308,23 @@ export async function checkSpend(env: Env, thresholds = SPEND_ALERTS) {
   try {
     const res = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(10_000) });
     if (!res.ok) throw new Error(`openrouter key ${res.status}`);
-    const { data } = (await res.json()) as { data: { usage: number; limit: number | null } };
+    const { data } = (await res.json()) as { data: { usage: number; usage_daily?: number; limit: number | null; limit_reset?: string | null } };
+    // A daily-reset limit (US$20/day) is compared with today's usage; level drops back at midnight UTC, re-arming the alerts.
+    const daily = data.limit_reset === "daily";
+    const usage = daily ? (data.usage_daily ?? 0) : data.usage;
     const prev = (await spend(env))?.level ?? 0;
-    const level = spendLevel(data.usage, data.limit, thresholds);
+    const level = spendLevel(usage, data.limit, thresholds);
     const put = (k: string, n: number) => env.DB.prepare("INSERT INTO counters (k, n) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET n = excluded.n").bind(k, n);
     // Level is stored before mailing: a failed send is not retried every hour.
     await env.DB.batch([
-      put("or:usage_c", Math.round(data.usage * 100)),
+      put("or:usage_c", Math.round(usage * 100)),
       put("or:limit_c", Math.round((data.limit ?? 0) * 100)),
       put("or:at", Date.now()),
       put("or:level", level),
     ]);
     const s = (await spend(env))!;
     if (level > prev && env.EMAIL && env.ALERT_EMAIL) {
-      const text = `A chave OpenRouter do Rio sem Fio já gastou US$ ${s.usage_usd.toFixed(2)} de US$ ${s.limit_usd} (${s.pct}%).\nPassou de ${level}%. Para aumentar o limite: scripts/openrouter-key.sh ou openrouter.ai/settings/keys.\n\nAdmin: https://riosemfio.com/mcp`;
+      const text = `A chave OpenRouter do Rio sem Fio já gastou US$ ${s.usage_usd.toFixed(2)} de US$ ${s.limit_usd}${daily ? " hoje" : ""} (${s.pct}%).\nPassou de ${level}%. Para aumentar o limite: scripts/openrouter-key.sh ou openrouter.ai/settings/keys.\n\nAdmin: https://riosemfio.com/mcp`;
       await env.EMAIL.send({ to: env.ALERT_EMAIL, from: { email: "alertas@riosemfio.com", name: "Rio sem Fio" }, subject: `Rio sem Fio: OpenRouter em ${level}% do limite`, text, html: `<pre style="font:14px system-ui">${text}</pre>` } as any)
         .catch((e: unknown) => console.error("spend alert mail failed", String(e)));
     }
