@@ -10,7 +10,7 @@
     "DAILY_UPLOAD_CAP": "500",    // hard cap on uploads (= vision calls) per day
     "GEN_PER_CRON": "3",          // max generations per cron tick
     "CLASSIFY_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
-    "GEMINI_IMAGE_MODEL": "gemini-nano-banana-3"
+    "IMAGE_MODEL": "google/gemini-nano-banana-3" // OpenRouter model id
   },
   "assets": {
     "directory": "./public",

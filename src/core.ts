@@ -60,24 +60,11 @@ export function eligible(s: Scores): boolean {
 /** Ranking used by the cron: striking photos with the most wires first. */
 export const RANK_SQL = "(score_beauty * 2 + score_wires + score_chaos)";
 
-/** Find the first base64 image in a Gemini Interactions response, whatever its nesting. */
-export function findImage(o: unknown, depth = 0): { data: string; mime: string } | null {
-  if (!o || typeof o !== "object" || depth > 8) return null;
-  const r = o as Record<string, unknown>;
-  const mime = (r.mime_type ?? r.mimeType) as string | undefined;
-  if (typeof r.data === "string" && r.data.length > 100 && (r.type === "image" || mime?.startsWith("image/"))) {
-    return { data: r.data, mime: mime ?? "image/png" };
-  }
-  const inline = (r.inline_data ?? r.inlineData) as unknown;
-  if (inline) {
-    const hit = findImage({ ...(inline as object), type: "image" }, depth + 1);
-    if (hit) return hit;
-  }
-  for (const v of Object.values(r)) {
-    const hit = findImage(v, depth + 1);
-    if (hit) return hit;
-  }
-  return null;
+/** Pull the generated image out of an OpenRouter chat completion (choices[0].message.images[0], a data URL). */
+export function findImage(o: unknown): { data: string; mime: string } | null {
+  const url = (o as any)?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+  const m = typeof url === "string" ? /^data:(image\/[\w.+-]+);base64,(.+)$/s.exec(url) : null;
+  return m ? { mime: m[1], data: m[2] } : null;
 }
 
 export const CLASSIFY_PROMPT = `You judge street photos for a project that imagines Rio de Janeiro without exposed electrical wires.

@@ -23,9 +23,11 @@ test("parseScores tolerates prose and clamps", () => {
   expect(parseScores({ is_rio: true })).toBeNull();
 });
 
-test("findImage digs through nested responses", () => {
-  const data = "A".repeat(200);
-  expect(findImage({ outputs: [{ type: "text", text: "hi" }, { type: "image", data, mime_type: "image/png" }] })).toEqual({ data, mime: "image/png" });
-  expect(findImage({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/jpeg", data } }] } }] })).toEqual({ data, mime: "image/jpeg" });
-  expect(findImage({ outputs: [{ type: "text", text: "sorry" }] })).toBeNull();
+test("findImage reads the OpenRouter image data URL", () => {
+  const data = "iVBORw0KGgo" + "A".repeat(200);
+  const res = (url: string) => ({ choices: [{ message: { content: "ok", images: [{ type: "image_url", image_url: { url } }] } }] });
+  expect(findImage(res(`data:image/png;base64,${data}`))).toEqual({ data, mime: "image/png" });
+  expect(findImage(res("https://example.com/x.png"))).toBeNull();
+  expect(findImage({ choices: [{ message: { content: "sorry, can't" } }] })).toBeNull();
+  expect(findImage(null)).toBeNull();
 });

@@ -22,9 +22,9 @@ type Env = {
   DAILY_UPLOAD_CAP: string;
   GEN_PER_CRON: string;
   CLASSIFY_MODEL: string;
-  GEMINI_IMAGE_MODEL: string;
+  IMAGE_MODEL: string;
   ADMIN_TOKEN?: string;
-  GEMINI_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
   ABACATEPAY_API_KEY?: string;
 };
 type C = Context<{ Bindings: Env }>;
@@ -117,7 +117,7 @@ async function classify(env: Env, id: string) {
 type GenResult = "generated" | "failed" | "cap" | "nokey" | "missing";
 
 async function generate(env: Env, id: string): Promise<GenResult> {
-  if (!env.GEMINI_API_KEY) return "nokey";
+  if (!env.OPENROUTER_API_KEY) return "nokey";
   const row = await env.DB.prepare("SELECT r2_key, mime FROM photos WHERE id = ? AND status IN ('classified','failed')")
     .bind(id)
     .first<{ r2_key: string; mime: string }>();
@@ -127,22 +127,32 @@ async function generate(env: Env, id: string): Promise<GenResult> {
   try {
     const obj = await env.PHOTOS.get(row.r2_key);
     if (!obj) throw new Error("original missing");
-    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
-      headers: { "x-goog-api-key": env.GEMINI_API_KEY, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+        "content-type": "application/json",
+        "HTTP-Referer": "https://riosemfio.com",
+        "X-Title": "Rio sem Fio",
+      },
       body: JSON.stringify({
-        model: env.GEMINI_IMAGE_MODEL,
-        input: [
-          { type: "text", text: GENERATE_PROMPT },
-          { type: "image", data: b64(await obj.arrayBuffer()), mime_type: row.mime },
+        model: env.IMAGE_MODEL,
+        modalities: ["image", "text"],
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: GENERATE_PROMPT },
+              { type: "image_url", image_url: { url: `data:${row.mime};base64,${b64(await obj.arrayBuffer())}` } },
+            ],
+          },
         ],
-        response_format: { type: "image" },
       }),
       signal: AbortSignal.timeout(150_000),
     });
-    if (!res.ok) throw new Error(`gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new Error(`openrouter ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const img = findImage(await res.json());
-    if (!img) throw new Error("gemini returned no image");
+    if (!img) throw new Error("openrouter returned no image");
     const key = `g/${id}`;
     await env.PHOTOS.put(key, Buffer.from(img.data, "base64"), { httpMetadata: { contentType: img.mime } });
     await env.DB.prepare("UPDATE photos SET status = 'generated', generated_key = ?, generated_at = ?, error = NULL WHERE id = ?")
@@ -165,7 +175,7 @@ async function tick(env: Env) {
     .all<{ id: string }>();
   for (const r of stuck.results) await classify(env, r.id);
 
-  if (!env.GEMINI_API_KEY) return { generated: 0, reason: "no GEMINI_API_KEY" };
+  if (!env.OPENROUTER_API_KEY) return { generated: 0, reason: "no OPENROUTER_API_KEY" };
   const top = await env.DB.prepare(
     `SELECT id FROM photos WHERE status = 'classified' AND is_test = 0 ORDER BY ${RANK_SQL} DESC, created_at LIMIT ?`,
   )
@@ -297,7 +307,7 @@ app.get("/admin/photos", async (c) => {
     photos: rows.results,
     today: { gen: await used(c.env, "gen"), upload: await used(c.env, "upload") },
     caps: { gen: Number(c.env.DAILY_GEN_CAP), upload: Number(c.env.DAILY_UPLOAD_CAP) },
-    keys: { gemini: !!c.env.GEMINI_API_KEY, abacatepay: !!c.env.ABACATEPAY_API_KEY },
+    keys: { openrouter: !!c.env.OPENROUTER_API_KEY, abacatepay: !!c.env.ABACATEPAY_API_KEY },
   });
 });
 app.post("/admin/generate/:id", async (c) => c.json({ result: await generate(c.env, c.req.param("id")) }));
