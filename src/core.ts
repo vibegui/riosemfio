@@ -171,20 +171,22 @@ export function publicLocation(value: unknown): PhotoLocation | null {
 
 export const CLIENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Keyset pagination for the public gallery. Cursor = "like_count.generated_at.id" of the last row seen; id breaks ties. */
+/** Keyset pagination for the public gallery. Cursor = "key.generated_at.id" of the last row seen (key = likes or wires
+ *  score, 0 for recent); id breaks ties. sort: recent (default) | likes | wires ("mais fios"). */
+const SORT_KEY: Record<string, string> = { likes: "like_count", wires: "COALESCE(score_wires, 0)" };
 export function galleryQuery(sort: unknown, cursor: unknown, limit: unknown) {
-  const byLikes = sort === "likes";
+  const key = typeof sort === "string" ? SORT_KEY[sort] : undefined;
   const n = Math.max(1, Math.min(24, Math.floor(Number(limit)) || 12));
   const m = typeof cursor === "string" ? /^(\d{1,9})\.(\d{1,15})\.([\w-]{1,64})$/.exec(cursor) : null;
-  const keys = byLikes ? "(like_count, generated_at, id)" : "(generated_at, id)";
-  const after = m ? (byLikes ? [Number(m[1]), Number(m[2]), m[3]] : [Number(m[2]), m[3]]) : [];
-  const sql = `SELECT id, caption, score_wires, score_chaos, score_beauty, credit, credit_url, like_count, generated_at FROM photos
+  const keys = key ? `(${key}, generated_at, id)` : "(generated_at, id)";
+  const after = m ? (key ? [Number(m[1]), Number(m[2]), m[3]] : [Number(m[2]), m[3]]) : [];
+  const sql = `SELECT id, caption, score_wires, score_chaos, score_beauty, credit, credit_url, like_count, generated_at, ${key ?? "0"} AS sort_key FROM photos
      WHERE status = 'generated' AND is_test = 0${m ? ` AND ${keys} < (${after.map(() => "?").join(", ")})` : ""}
-     ORDER BY ${byLikes ? "like_count DESC, " : ""}generated_at DESC, id DESC LIMIT ?`;
+     ORDER BY ${key ? `${key} DESC, ` : ""}generated_at DESC, id DESC LIMIT ?`;
   return { sql, args: [...after, n + 1], limit: n };
 }
 
-export const galleryCursor = (r: { like_count: number; generated_at: number; id: string }) => `${r.like_count}.${r.generated_at}.${r.id}`;
+export const galleryCursor = (r: { sort_key: number; generated_at: number; id: string }) => `${r.sort_key}.${r.generated_at}.${r.id}`;
 
 /** Body of POST /api/events: { [photo_id]: n } → at most 50 photos, each n clamped to 1..50. null = malformed. */
 export const MAX_SWITCH = 50;

@@ -86,3 +86,13 @@ test("like validation: origin, body, photo visibility, test header is a dry run"
   const limited = { ...e, LIKE_LIMIT: { limit: async () => ({ success: false }) } };
   expect((await like(limited, "p01", { client_id: CID, liked: true })).status).toBe(429);
 });
+
+test("wires: 'mais fios' pages cover every public photo once, most wires first", async () => {
+  const e = env();
+  e.DB.raw.exec("UPDATE photos SET score_wires = 9 WHERE id = 'p03'");
+  e.DB.raw.exec("UPDATE photos SET score_wires = 7 WHERE id IN ('p11', 'p12')");
+  const ids = await walk(e, "wires", 5);
+  expect(ids.length).toBe(30);
+  expect(new Set(ids).size).toBe(30);
+  expect(ids.slice(0, 3)).toEqual(["p03", "p12", "p11"]);
+});

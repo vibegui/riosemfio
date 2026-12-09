@@ -89,9 +89,9 @@ app.get("/api/photo/:id", async (c) => {
 
 app.get("/api/gallery", async (c) => {
   const q = galleryQuery(c.req.query("sort"), c.req.query("cursor"), c.req.query("limit"));
-  const rows = (await c.env.DB.prepare(q.sql).bind(...q.args).all<{ id: string; like_count: number; generated_at: number }>()).results;
-  const photos = rows.slice(0, q.limit);
-  const next = rows.length > q.limit ? galleryCursor(photos[photos.length - 1]) : null;
+  const rows = (await c.env.DB.prepare(q.sql).bind(...q.args).all<{ id: string; sort_key: number; generated_at: number }>()).results;
+  const photos = rows.slice(0, q.limit).map(({ sort_key: _, ...p }) => p);
+  const next = rows.length > q.limit ? galleryCursor(rows[q.limit - 1]) : null;
   const today = await used(c.env, "gen");
   c.header("cache-control", "public, max-age=60");
   return c.json({ photos, next, today, cap: Number(c.env.DAILY_GEN_CAP) });
