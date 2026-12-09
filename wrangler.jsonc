@@ -6,7 +6,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "DAILY_GEN_CAP": "20",        // hard cap on generated images per day (BRT)
+    "DAILY_GEN_CAP": "100",       // hard cap on generated images per day (BRT)
     "DAILY_UPLOAD_CAP": "500",    // hard cap on uploads (= vision calls) per day
     "GEN_PER_CRON": "3",          // max generations per cron tick
     "JUDGE_MODEL": "~typesafe/jev-latest", // OpenRouter Decisions model that scores every photo

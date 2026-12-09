@@ -20,7 +20,7 @@ Before changing `GENERATE_PROMPT` read `docs/generation-lessons.md`; append new 
 (still one `gen` unit). Critique calls are capped by `DAILY_CRITIQUE_CAP` (default `DAILY_GEN_CAP`).
 
 ## Rules that keep it from going viral-broke
-- `DAILY_GEN_CAP` (default 20) is taken atomically in D1 **before** each paid OpenRouter image call and never
+- `DAILY_GEN_CAP` (100, raised by Gui on 2026-12-09; ~US$4/day max) is taken atomically in D1 **before** each paid OpenRouter image call and never
   given back. Failures count. Never add a path that calls the image model without `take(env, "gen", cap)`.
 - `DAILY_UPLOAD_CAP` bounds judge (Jev) calls; uploads are also rate-limited per IP and Origin-checked.
 - Failed classify/generate is marked `failed` and never retried automatically (no retry storms).
