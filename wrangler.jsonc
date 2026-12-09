@@ -18,13 +18,19 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/img/*", "/admin/*", "/mcp"]
+    "run_worker_first": ["/api/*", "/img/*", "/admin/*", "/mcp", "/f/*"]
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "riosemfio", "database_id": "3b8b0d2c-6cd9-49fd-8fd5-92c9b1a4dd29", "migrations_dir": "./migrations" }
   ],
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "riosemfio-photos" }],
   "ai": { "binding": "AI" },
+  // Instant generation right after approval: a queue consumer has minutes of wall time (waitUntil only ~30 s).
+  // max_retries 0: a failed generation is marked failed, never retried. The gen cap is taken inside generate().
+  "queues": {
+    "producers": [{ "binding": "GEN_QUEUE", "queue": "riosemfio-gen" }],
+    "consumers": [{ "queue": "riosemfio-gen", "max_batch_size": 1, "max_batch_timeout": 0, "max_retries": 0, "max_concurrency": 5 }]
+  },
   "send_email": [{ "name": "EMAIL" }], // Email Sending on riosemfio.com: spend alerts from alertas@riosemfio.com
   "images": { "binding": "IMAGES" }, // resizes originals to Jev's 1568 px limit
   "ratelimits": [

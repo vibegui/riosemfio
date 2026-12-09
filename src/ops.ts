@@ -1,5 +1,5 @@
 // Worker logic shared by the HTTP routes (src/index.ts) and the admin MCP (src/mcp.ts): budgets, AI calls, moderation.
-import { CAPTION_PROMPT, CRITIQUE_QUESTIONS, GENERATE_PROMPT, JUDGE_QUESTIONS, PROMPT_VERSION, SPEND_ALERTS, fromCritique, type JevAnswers, RANK_SQL, dayKey, eligible, findImage, fromJev, spendLevel } from "./core";
+import { CAPTION_PROMPT, CRITIQUE_QUESTIONS, GENERATE_PROMPT, GENERATING_MS, INSTANT_PER_IP, JUDGE_QUESTIONS, PROMPT_VERSION, SPEND_ALERTS, fromCritique, type JevAnswers, RANK_SQL, dayKey, eligible, findImage, fromJev, spendLevel } from "./core";
 
 export type Env = {
   DB: D1Database;
@@ -10,6 +10,7 @@ export type Env = {
   UPLOAD_LIMIT: RateLimit;
   PIX_LIMIT: RateLimit;
   LIKE_LIMIT: RateLimit;
+  GEN_QUEUE?: Queue<{ id: string }>; // instant generation right after approval (consumer: onGenQueue)
   DAILY_GEN_CAP: string;
   DAILY_UPLOAD_CAP: string;
   DAILY_CRITIQUE_CAP?: string; // Jev self-critique calls per day; default DAILY_GEN_CAP
@@ -83,9 +84,17 @@ async function caption(env: Env, url: string) {
   }
 }
 
-export async function classify(env: Env, id: string) {
-  const row = await env.DB.prepare("SELECT r2_key FROM photos WHERE id = ?").bind(id).first<{ r2_key: string }>();
-  if (!row) return;
+/** Instant slot: queue on, today's gen cap not spent yet, and one of the uploader's INSTANT_PER_IP for today. */
+async function instantSlot(env: Env, row: { ip_hash: string; is_test: number }) {
+  if (row.is_test || !env.GEN_QUEUE || !env.OPENROUTER_API_KEY) return false;
+  if ((await used(env, "gen")) >= Number(env.DAILY_GEN_CAP)) return false;
+  return take(env, `geninst:${row.ip_hash}`, INSTANT_PER_IP);
+}
+
+/** instant = an upload: an approved photo may get an instant slot. true = slot taken (generating_at set with the status). */
+export async function classify(env: Env, id: string, instant = false): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT r2_key, ip_hash, is_test FROM photos WHERE id = ?").bind(id).first<{ r2_key: string; ip_hash: string; is_test: number }>();
+  if (!row) return false;
   try {
     const obj = await env.PHOTOS.get(row.r2_key);
     if (!obj) throw new Error("original missing");
@@ -93,16 +102,38 @@ export async function classify(env: Env, id: string) {
     const [jev, text] = await Promise.all([judge(env, ["A photo uploaded to Rio sem Fio:", { type: "image_url", image_url: { url } }]), caption(env, url)]);
     const raw = JSON.stringify({ model: jev.model, answers: jev.answers, cost: jev.usage?.cost }).slice(0, 8000);
     const s = fromJev(jev.answers!, text);
+    const now = instant && eligible(s) && (await instantSlot(env, row));
     // A reclassified photo already in the gallery stays there: only the scores change.
     await env.DB.prepare(
-      `UPDATE photos SET status = CASE WHEN status = 'generated' THEN status ELSE ? END, is_rio = ?, ok = ?, score_wires = ?, score_chaos = ?, score_beauty = ?, caption = ?, raw = ?, error = NULL WHERE id = ?`,
+      `UPDATE photos SET status = CASE WHEN status = 'generated' THEN status ELSE ? END, is_rio = ?, ok = ?, score_wires = ?, score_chaos = ?, score_beauty = ?, caption = ?, raw = ?, error = NULL, generating_at = ? WHERE id = ?`,
     )
-      .bind(eligible(s) ? "classified" : "rejected", +s.is_rio, +s.ok, s.wires, s.chaos, s.beauty, s.caption, raw, id)
+      .bind(eligible(s) ? "classified" : "rejected", +s.is_rio, +s.ok, s.wires, s.chaos, s.beauty, s.caption, raw, now ? Date.now() : null, id)
       .run();
+    return now;
   } catch (e) {
     // Mark failed: never retried automatically, so a broken upstream cannot cause a retry storm.
     console.error("classify failed", id, String(e));
     await env.DB.prepare("UPDATE photos SET status = 'failed', error = ? WHERE id = ?").bind(`classify: ${String(e).slice(0, 300)}`, id).run();
+    return false;
+  }
+}
+
+/** Upload path: classify, then hand an approved photo with an instant slot to the queue (generate() still takes the gen cap). */
+export async function classifyAndQueue(env: Env, id: string) {
+  if (!(await classify(env, id, true))) return;
+  try {
+    await env.GEN_QUEUE!.send({ id });
+  } catch (e) {
+    console.error("gen queue send failed", id, String(e)); // stays classified: the cron takes it
+    await env.DB.prepare("UPDATE photos SET generating_at = NULL WHERE id = ?").bind(id).run();
+  }
+}
+
+/** Queue consumer (max_retries 0): one generation per message, never retried. */
+export async function onGenQueue(batch: MessageBatch<{ id: string }>, env: Env) {
+  for (const m of batch.messages) {
+    await generate(env, m.body.id).catch((e) => console.error("queued generate failed", m.body.id, String(e)));
+    m.ack();
   }
 }
 
@@ -116,7 +147,12 @@ export async function generate(env: Env, id: string, force = false): Promise<Gen
     .first<{ r2_key: string; mime: string }>();
   if (!row) return "missing";
   // The cap is taken BEFORE the paid call and never given back: failures count, so we never exceed it.
-  if (!(await take(env, "gen", Number(env.DAILY_GEN_CAP)))) return "cap";
+  const mark = (at: number | null) => env.DB.prepare("UPDATE photos SET generating_at = ? WHERE id = ?").bind(at, id).run();
+  if (!(await take(env, "gen", Number(env.DAILY_GEN_CAP)))) {
+    await mark(null);
+    return "cap";
+  }
+  await mark(Date.now()); // in flight: the page shows "generating now", the cron skips it
   try {
     const obj = await env.PHOTOS.get(row.r2_key);
     if (!obj) throw new Error("original missing");
@@ -151,16 +187,44 @@ export async function generate(env: Env, id: string, force = false): Promise<Gen
     if (!img) throw new Error("openrouter returned no image");
     const key = `g/${id}`;
     await env.PHOTOS.put(key, Buffer.from(img.data, "base64"), { httpMetadata: { contentType: img.mime } });
-    await env.DB.prepare("UPDATE photos SET status = 'generated', generated_key = ?, generated_at = ?, gen_prompt_version = ?, critique = NULL, critique_score = NULL, needs_review = 0, error = NULL WHERE id = ?",
+    await env.DB.prepare("UPDATE photos SET status = 'generated', generated_key = ?, generated_at = ?, gen_prompt_version = ?, critique = NULL, critique_score = NULL, needs_review = 0, error = NULL, generating_at = NULL WHERE id = ?",
     )
       .bind(key, Date.now(), PROMPT_VERSION, id)
       .run();
+    await shareImage(env, id); // never throws: /img/s builds it lazily when missing
     await critique(env, id); // never throws: a failed critique doesn't fail the generation
     return "generated";
   } catch (e) {
     console.error("generate failed", id, String(e));
-    await env.DB.prepare("UPDATE photos SET status = 'failed', error = ? WHERE id = ?").bind(`generate: ${String(e).slice(0, 300)}`, id).run();
+    await env.DB.prepare("UPDATE photos SET status = 'failed', error = ?, generating_at = NULL WHERE id = ?").bind(`generate: ${String(e).slice(0, 300)}`, id).run();
     return "failed";
+  }
+}
+
+/**
+ * Share card for /f/:id (og:image): before | after side by side, 1200x630 JPEG in R2 at s/<id>. Images binding only,
+ * no paid model call. Never throws; null = couldn't build (the caller falls back to the "after" image).
+ */
+export async function shareImage(env: Env, id: string): Promise<ArrayBuffer | null> {
+  try {
+    const row = await env.DB.prepare("SELECT r2_key, generated_key FROM photos WHERE id = ? AND status = 'generated'").bind(id).first<{ r2_key: string; generated_key: string | null }>();
+    if (!row?.generated_key) return null;
+    const [o, g] = await Promise.all([env.PHOTOS.get(row.r2_key), env.PHOTOS.get(row.generated_key)]);
+    if (!o || !g) return null;
+    const [ob, gb] = await Promise.all([o.arrayBuffer(), g.arrayBuffer()]);
+    const half = (b: ArrayBuffer) => env.IMAGES.input(new Response(b).body!).transform({ width: 596, height: 630, fit: "cover" });
+    // The 8 px gap in the middle shows the blurred "after" underneath: a soft divider.
+    const out = await env.IMAGES.input(new Response(gb).body!)
+      .transform({ width: 1200, height: 630, fit: "cover", blur: 40 })
+      .draw(half(ob), { left: 0, top: 0 })
+      .draw(half(gb), { right: 0, top: 0 })
+      .output({ format: "image/jpeg", quality: 82 });
+    const buf = await out.response().arrayBuffer();
+    await env.PHOTOS.put(`s/${id}`, buf, { httpMetadata: { contentType: "image/jpeg" } });
+    return buf;
+  } catch (e) {
+    console.error("share image failed", id, String(e));
+    return null;
   }
 }
 
@@ -210,9 +274,10 @@ export async function tick(env: Env) {
 
   if (!env.OPENROUTER_API_KEY) return { generated: 0, reason: "no OPENROUTER_API_KEY" };
   const top = await env.DB.prepare(
-    `SELECT id FROM photos WHERE status = 'classified' AND is_test = 0 ORDER BY ${RANK_SQL} DESC, created_at LIMIT ?`,
+    `SELECT id FROM photos WHERE status = 'classified' AND is_test = 0 AND (generating_at IS NULL OR generating_at < ?)
+     ORDER BY ${RANK_SQL} DESC, created_at LIMIT ?`,
   )
-    .bind(Number(env.GEN_PER_CRON))
+    .bind(Date.now() - GENERATING_MS, Number(env.GEN_PER_CRON))
     .all<{ id: string }>();
   let generated = 0;
   for (const r of top.results) {
@@ -312,7 +377,7 @@ export const approve = (env: Env, id: string) => setStatus(env, id, "classified"
 export async function remove(env: Env, id: string) {
   const row = await env.DB.prepare("SELECT r2_key, generated_key FROM photos WHERE id = ?").bind(id).first<{ r2_key: string; generated_key: string | null }>();
   if (!row) return false;
-  await env.PHOTOS.delete([row.r2_key, ...(row.generated_key ? [row.generated_key] : [])]);
+  await env.PHOTOS.delete([row.r2_key, `s/${id}`, ...(row.generated_key ? [row.generated_key] : [])]);
   await env.DB.prepare("UPDATE photos SET status = 'removed', generated_key = NULL WHERE id = ?").bind(id).run();
   return true;
 }
@@ -355,7 +420,7 @@ export async function analytics(env: Env, days = 30, includeTest = false) {
     )
       .bind(since)
       .all<{ day: string; pix_paid: number; pix_paid_cents: number }>(),
-    env.DB.prepare("SELECT day, SUM(switches) AS switches FROM switch_daily WHERE day >= ? GROUP BY day").bind(dayKey(since)).all<{ day: string; switches: number }>(),
+    env.DB.prepare("SELECT day, SUM(switches) AS switches, SUM(shares) AS shares FROM switch_daily WHERE day >= ? GROUP BY day").bind(dayKey(since)).all<{ day: string; switches: number; shares: number }>(),
     // Per photo, all time (test photos are never written). Top 100 by switches.
     env.DB.prepare(
       `SELECT s.photo_id AS id, s.switches, (SELECT COUNT(*) FROM switch_devices d WHERE d.photo_id = s.photo_id) AS devices, p.caption, p.like_count AS likes
@@ -366,7 +431,7 @@ export async function analytics(env: Env, days = 30, includeTest = false) {
   const byDay = new Map<string, Record<string, number | string>>();
   for (let t = since; t <= Date.now() + 86400_000; t += 86400_000) {
     const day = dayKey(t);
-    byDay.set(day, { day, uploads: 0, classified: 0, rejected: 0, failed: 0, removed: 0, queued: 0, generated: 0, gen_units: 0, pix_created: 0, pix_paid: 0, pix_paid_cents: 0, switches: 0 });
+    byDay.set(day, { day, uploads: 0, classified: 0, rejected: 0, failed: 0, removed: 0, queued: 0, generated: 0, gen_units: 0, pix_created: 0, pix_paid: 0, pix_paid_cents: 0, switches: 0, shares: 0 });
   }
   for (const r of perDay.results) Object.assign(byDay.get(r.day as string) ?? {}, r);
   for (const r of gens.results) Object.assign(byDay.get(r.day) ?? {}, { generated: r.generated });
@@ -379,7 +444,7 @@ export async function analytics(env: Env, days = 30, includeTest = false) {
     days,
     include_test: includeTest,
     series, // uploads by upload day, with each photo's CURRENT status; generated by generation day; gen_units = paid calls attempted; pix_created by creation day, pix_paid(_cents) by payment day
-    totals: Object.fromEntries(["uploads", "classified", "rejected", "failed", "removed", "queued", "generated", "gen_units", "pix_created", "pix_paid", "pix_paid_cents", "switches"].map((k) => [k, sum(k)])),
+    totals: Object.fromEntries(["uploads", "classified", "rejected", "failed", "removed", "queued", "generated", "gen_units", "pix_created", "pix_paid", "pix_paid_cents", "switches", "shares"].map((k) => [k, sum(k)])),
     ...(await budgets(env)),
     spend: { estimate: true, usd: +(genUnits * GEN_COST_USD).toFixed(2), per_image_usd: GEN_COST_USD, gen_units: genUnits, note: "gen units × list price; not the OpenRouter invoice" },
     pix: { created: sum("pix_created"), paid: sum("pix_paid"), paid_brl: sum("pix_paid_cents") / 100 },
