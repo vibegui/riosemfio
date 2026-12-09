@@ -141,7 +141,7 @@ test("analytics: 30 days of zeros plus today's counts, estimate flagged", async 
   expect(a.totals).toMatchObject({ uploads: 3, classified: 1, rejected: 1, generated: 1, gen_units: 2 });
   expect(a.spend).toMatchObject({ estimate: true, gen_units: 2 });
   expect(a.today.gen).toBe(2);
-  expect(a.pix.stored).toBe(false);
+  expect(a.pix).toEqual({ created: 0, paid: 0, paid_brl: 0 });
 });
 
 test("credit: admin sets it (https only), gallery returns it", async () => {

@@ -202,14 +202,18 @@ async function loadAnalytics() {
   const t = r.totals, kpi = (v, l) => h("div", "kpi", el("b", "", v), el("span", "", l));
   const up = [["classified", "#2ec4ff"], ["rejected", "#ff3d8b"], ["failed", "#ffd23f"], ["queued", "#a9c7b8"], ["removed", "#555"]];
   const gen = [["generated", "#c6ff3d"], ["gen_units", "#1d5c47"]];
+  const pix = [["pix_paid", "#c6ff3d"], ["pix_unpaid", "#a9c7b8"]];
+  const pixSeries = r.series.map((d) => ({ day: d.day, pix_paid: d.pix_paid, pix_unpaid: Math.max(0, d.pix_created - d.pix_paid) }));
   const genSeries = r.series.map((d) => ({ day: d.day, generated: d.generated, gen_units: Math.max(0, d.gen_units - d.generated) }));
   $("analytics").replaceChildren(
     h("div", "kpis", kpi(t.uploads, "envios (30d)"), kpi(t.generated, "geradas"), kpi(t.rejected, "rejeitadas"), kpi(t.failed, "falhas"),
       kpi(r.today.gen + "/" + r.caps.gen, "gerações hoje"), kpi(r.today.upload + "/" + r.caps.upload, "visão hoje"),
-      kpi("US$ " + r.spend.usd.toFixed(2), "gasto estimado (" + r.spend.gen_units + " × US$ " + r.spend.per_image_usd + ")")),
+      kpi("US$ " + r.spend.usd.toFixed(2), "gasto estimado (" + r.spend.gen_units + " × US$ " + r.spend.per_image_usd + ")"),
+      kpi(r.pix.paid + "/" + r.pix.created, "Pix pagos / gerados"), kpi("R$ " + r.pix.paid_brl.toFixed(2), "doado (30d)")),
     el("h2", "", "envios por dia (status atual)"), bars(r.series, up), legend(up),
     el("h2", "", "gerações por dia"), bars(genSeries, gen), legend([["geradas", "#c6ff3d"], ["chamadas sem imagem", "#1d5c47"]]),
-    el("div", "note", "Gasto é estimativa: chamadas pagas tentadas × preço de lista, não a fatura do OpenRouter. Pix: " + r.pix.note + "."));
+    el("h2", "", "Pix por dia"), bars(pixSeries, pix), legend([["pagos", "#c6ff3d"], ["gerados sem pagamento", "#a9c7b8"]]),
+    el("div", "note", "Gasto é estimativa: chamadas pagas tentadas × preço de lista, não a fatura do OpenRouter. Pix pago = confirmado pelo webhook da AbacatePay."));
 }
 
 const loaders = { fila: () => loadFila(), analytics: loadAnalytics };

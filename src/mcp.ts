@@ -99,7 +99,7 @@ function server(env: Env, origin: string) {
     "analytics",
     {
       description:
-        "Last N days per Rio day: uploads (by upload day, each with its current status: classified/rejected/failed/removed/queued), generated (by generation day), gen_units (paid calls attempted); totals, today's caps, estimated image spend (USD, estimate), Pix (not stored).",
+        "Last N days per Rio day: uploads (by upload day, each with its current status: classified/rejected/failed/removed/queued), generated (by generation day), gen_units (paid calls attempted); totals, today's caps, estimated image spend (USD, estimate), Pix donations (pix_created by creation day, pix_paid + pix_paid_cents by payment day; paid = confirmed by AbacatePay's webhook).",
       inputSchema: { days: z.number().int().min(1).max(90).default(30), include_test: z.boolean().default(false) },
       _meta: ui,
     },

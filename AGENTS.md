@@ -5,7 +5,10 @@ deco.chat room: e77e7d7478bb (`.deco-chat`).
 Rio sem Fio: people upload photos of Rio; Jev (`JUDGE_MODEL`, TypeSafe decision model on OpenRouter's `/api/alpha/decisions`)
 judges them (Rio? safe? wires, chaos, beauty; image resized to ≤1568 px by the Images binding), Workers AI writes the caption;
 an hourly cron sends the best-ranked ones to Nano Banana 3 via OpenRouter (`IMAGE_MODEL`), which returns the same photo
-without exposed wires ("Zurique Tropical"). Gallery shows before/after. Pix donations via AbacatePay.
+without exposed wires ("Zurique Tropical"). Gallery shows before/after. Pix donations via AbacatePay: `/api/pix` records each charge in D1 `donations`
+(pending); `POST /api/pix/webhook` (AbacatePay webhook v2, `transparent.completed`; secret via `X-Webhook-Secret` or
+`?webhookSecret=` + HMAC `X-Webhook-Signature`, fails closed) marks it paid once; the cron marks unpaid ones expired.
+Unknown charge ids (other projects on the same AbacatePay account) are ignored.
 
 One Worker (Hono, `src/index.ts`), pure logic in `src/core.ts` (tested in `tests/`), static page in
 `public/` (vanilla JS, no build). D1 `riosemfio`, R2 `riosemfio-photos`, personal Cloudflare
@@ -31,7 +34,8 @@ bun install && bun run check && bun test
 cp .dev.vars.example .dev.vars && bun run dev      # :8787
 bun run deploy                                      # migrations + deploy
 ```
-Secrets (`wrangler secret put`): `ADMIN_TOKEN`, `OPENROUTER_API_KEY`, `ABACATEPAY_API_KEY`.
+Secrets (`wrangler secret put`): `ADMIN_TOKEN`, `OPENROUTER_API_KEY`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`
+(same value as builders-day; registered in AbacatePay → Integração → Webhooks with https://riosemfio.com/api/pix/webhook).
 Project-specific OpenRouter key: `scripts/openrouter-key.sh riosemfio <limit_usd>` (needs a
 provisioning key in Keychain `openrouter-provisioning` or `~/.config/openrouter/provisioning`).
 Admin: `curl -H "authorization: Bearer $ADMIN_TOKEN" https://<host>/admin/photos` (also

@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { IDENTITY_HEADER, mcpAuthorized } from "./auth";
 import { MAX_BYTES, dayKey, sniffImage } from "./core";
 import { handleMcp } from "./mcp";
-import { type Env, budgets, classify, generate, listPhotos, reclassify, reject, take, tick, used, validImgSig } from "./ops";
+import { type Env, PIX_EXPIRES_S, budgets, classify, generate, listPhotos, reclassify, onPixEvent, reject, take, tick, used, validImgSig, verifyAbacatepay } from "./ops";
 
 type C = Context<{ Bindings: Env }>;
 
@@ -121,7 +121,7 @@ app.post("/api/pix", async (c) => {
     headers: { authorization: `Bearer ${c.env.ABACATEPAY_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({
       method: "PIX",
-      data: { amount: reais * 100, description: "Rio sem Fio: doação para gerar imagens", expiresIn: 1800 },
+      data: { amount: reais * 100, description: "Rio sem Fio: doação para gerar imagens", expiresIn: PIX_EXPIRES_S, metadata: { app: "riosemfio" } },
     }),
     signal: AbortSignal.timeout(15_000),
   }).catch((e) => e as Error);
@@ -129,9 +129,26 @@ app.post("/api/pix", async (c) => {
     console.error("abacatepay failed", res instanceof Error ? String(res) : res.status);
     return c.json({ error: "o Pix não respondeu agora. tenta de novo daqui a pouco" }, 502);
   }
-  const { data } = await res.json<{ data: { brCode: string; brCodeBase64: string; expiresAt: string } }>();
+  const { data } = await res.json<{ data: { id: string; brCode: string; brCodeBase64: string; expiresAt: string } }>();
+  await c.env.DB.prepare("INSERT OR IGNORE INTO donations (id, amount_cents, created_at, is_test) VALUES (?, ?, ?, ?)")
+    .bind(data.id, reais * 100, Date.now(), +(c.req.header("x-riosemfio-test") === "1"))
+    .run();
   const qr = data.brCodeBase64.startsWith("data:") ? data.brCodeBase64 : `data:image/png;base64,${data.brCodeBase64}`;
   return c.json({ brCode: data.brCode, qr, expiresAt: data.expiresAt });
+});
+
+// AbacatePay webhook v2 (event transparent.completed). Register https://riosemfio.com/api/pix/webhook in their
+// dashboard (Integração → Webhooks) with secret = ABACATEPAY_WEBHOOK_SECRET.
+app.post("/api/pix/webhook", async (c) => {
+  const raw = await c.req.text(); // the signature covers the exact bytes
+  if (!(await verifyAbacatepay(raw, c.req.raw, c.env.ABACATEPAY_WEBHOOK_SECRET))) return c.text("unauthorized", 401);
+  let event: unknown;
+  try {
+    event = JSON.parse(raw);
+  } catch {
+    return c.text("bad json", 400);
+  }
+  return c.json({ result: await onPixEvent(c.env, event) }); // written before the 2xx: a D1 failure is a 500, which AbacatePay retries
 });
 
 // ---------- admin (Bearer ADMIN_TOKEN) ----------
