@@ -35,7 +35,7 @@ Copy: pt-BR carioca, 'você' (never 'tu'), positive/aspirational, no 'Zurique'.
 ## Shipping (standing approval from Gui)
 Don't ask before shipping in this project. Every change goes out as a PR that is merged right away
 (`gh pr create` then `gh pr merge --squash`; GitHub auto-merge isn't available on this private
-repo), then deployed from `main` (`bun run deploy`, until Workers Builds deploys on push). Still: `bun run check`
+repo), then deployed from `main` by Workers Builds (build command `bun run migrate` applies D1 migrations, then `npx wrangler deploy`). Build logs: `CF_ANALYTICS_TOKEN` in ~/Projects/vibebook/.dev.vars can read them (read-only). Still: `bun run check`
 and `bun test` green first, never force-push `main`, and never weaken the cost caps above.
 
 ## Run
