@@ -3,7 +3,7 @@ const $ = (s, el = document) => el.querySelector(s);
 
 // ---------- gallery ----------
 const moreBtn = $("#more");
-const gallery = { sort: "recent", next: null, seq: 0, busy: false };
+const gallery = { sort: "wires", next: null, seq: 0, busy: false };
 
 /** First page of the current sort (more = false) or the next page. Button-driven only: no auto-paging loop. */
 async function loadGallery(options, more = false) {
