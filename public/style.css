@@ -55,7 +55,7 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 }
 /* First appearance: rises in from hidden instead of popping under the drop zone. */
 @starting-style { .upload-progress { opacity: 0; transform: translateY(6px); } }
-.upload-progress[data-state="generated"] { --c: var(--lime); }
+.upload-progress:is([data-state="generated"], [data-state="generating"]) { --c: var(--lime); }
 .upload-progress:is([data-state="rejected"], [data-state="failed"], [data-state="missing"], [data-state="error"]) { --c: #ff8ab4; }
 .upload-chip {
   position: relative;
@@ -92,16 +92,19 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
   color: var(--ink);
   font: 900 14.5px/1.25 var(--display);
   letter-spacing: -.02em;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  /* Two lines at most: "Tirando os fios da sua rua…" must read whole on a phone. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-wrap: balance;
 }
 .upload-sub { margin: 2px 0 0; overflow: hidden; color: var(--dim); font-size: 13px; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
 .upload-sub b { color: var(--c); }
 .upload-end { display: flex; align-items: center; padding-right: 8px; color: var(--c); }
 .upload-end > * { display: none; transition: opacity .18s var(--ease-out), transform .18s var(--ease-out); }
 @starting-style { .upload-end > * { opacity: 0; transform: scale(.92); } }
-.upload-progress:is([data-state="uploading"], [data-state="queued"], [data-state="restoring"]) .upload-dot,
-.upload-progress[data-state="classified"] .icon-moon,
+.upload-progress:is([data-state="uploading"], [data-state="queued"], [data-state="restoring"], [data-state="generating"]) .upload-dot,
+.upload-progress:is([data-state="classified"], [data-state="later"]) .icon-moon,
 .upload-progress:is([data-state="rejected"], [data-state="missing"], [data-state="error"]) .icon-x,
 .upload-progress[data-state="failed"] .icon-redo,
 .upload-progress[data-state="generated"] .upload-see:not([hidden]) { display: inline-flex; }
@@ -166,9 +169,16 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 /* Live motion only while pending, on screen and the tab is visible; the queue breathes slower. */
 @media (prefers-reduced-motion: no-preference) {
   .upload-progress.is-pending.in-view:not(.page-hidden) .upload-dot::after { animation: upload-ping 2.2s var(--ease-out) infinite; }
-  .upload-progress.is-pending.in-view:not(.page-hidden) [data-step="now"] > .upload-bar::after { animation: upload-fill 1.8s var(--ease-out) infinite; }
-  .upload-progress.is-pending.in-view:not(.page-hidden)[data-state="classified"] [data-step="now"] > .upload-bar::after { animation-duration: 3.6s; }
+  .upload-progress.is-pending.in-view:not(.page-hidden):not([data-state="generating"]) [data-step="now"] > .upload-bar::after { animation: upload-fill 1.8s var(--ease-out) infinite; }
+  .upload-progress.is-pending.in-view:not(.page-hidden):is([data-state="classified"], [data-state="later"]) [data-step="now"] > .upload-bar::after { animation-duration: 3.6s; }
+  /* Generating (~15-25 s): the bar creeps to 92% and waits there for the result; a light sweep crosses the photo. */
+  .upload-progress[data-state="generating"] [data-step="now"] > .upload-bar::after { opacity: 1; animation: upload-gen 24s cubic-bezier(.2, .6, .3, 1) forwards; }
+  .upload-progress[data-state="generating"] .upload-thumb::after { content: ""; position: absolute; inset: 0;
+    background: linear-gradient(100deg, transparent 30%, rgba(198, 255, 61, .55) 50%, transparent 70%); transform: translateX(-100%);
+    animation: upload-sweep 1.6s ease-in-out infinite; }
 }
+@keyframes upload-gen { from { transform: scaleX(.04); } to { transform: scaleX(.92); } }
+@keyframes upload-sweep { to { transform: translateX(100%); } }
 @keyframes upload-fill {
   from { transform: scaleX(0); opacity: 1; }
   to { transform: scaleX(1); opacity: 0; }
@@ -273,6 +283,23 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .photo-result .sub { margin-bottom: 12px; }
 .photo-result .ba { width: 100%; height: min(52dvh, 460px); }
 .photo-result .ba .l2 { color: #111; }
+.share-lead { margin: 16px 0 8px; color: var(--dim); font-size: 15px; }
+.share { display: flex; flex-wrap: wrap; gap: 10px; }
+.share .pill { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; font-size: 15px; text-decoration: none; }
+.share .pill[hidden] { display: none; }
+.share .wa { background: #25d366; color: #0b2a16; }
+.share .ghost { border: 2px solid color-mix(in srgb, var(--ink) 35%, transparent); background: none; color: var(--ink); }
+.share .pill:focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
+/* /f/:id share page */
+.fpage { width: min(760px, 100% - 32px); margin: 0 auto; padding: 8px 0 40px; }
+.fpage h1 { font: 900 clamp(26px, 6vw, 44px)/1.1 var(--display); color: var(--lime); margin: 8px 0 6px; letter-spacing: -.02em; }
+.fpage .card { margin-bottom: 16px; }
+.fpage .card .credit { padding-top: 0; }
+.fpage .ba { width: 100%; }
+.fcta { margin-top: 34px; padding: 22px; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 7px 7px 0 var(--pink); }
+.fcta h2 { margin: 0 0 6px; font: 900 24px/1.2 var(--display); }
+.fcta p { margin: 0 0 16px; color: var(--dim); }
+.fcta .pill, .fpage > .pill { display: inline-block; text-decoration: none; font-size: 16px; padding: 14px 22px; }
 @media (max-width: 540px) {
   .photo-result .ba { height: auto; }
 }

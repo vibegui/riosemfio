@@ -208,3 +208,15 @@ export function spendLevel(usage: number, limit: number | null, thresholds = SPE
   const pct = (usage / limit) * 100;
   return thresholds.filter((t) => pct >= t).reduce((a, b) => Math.max(a, b), 0);
 }
+
+/** Right after approval a photo is generated at once (queue), at most this many per uploader IP per day. */
+export const INSTANT_PER_IP = 5;
+/** generating_at younger than this = in flight: the page says "generating now" and the cron leaves the photo alone. */
+export const GENERATING_MS = 5 * 60_000;
+export type Queue = "now" | "soon" | "later";
+/** What the page tells the uploader while a photo is approved but not generated: now (in flight), soon (cron), later (today's cap is spent). */
+export function queueState(p: { status: string; generating_at: number | null }, genUsed: number, cap: number, now = Date.now()): Queue | null {
+  if (p.status !== "classified") return null;
+  if (p.generating_at && now - p.generating_at < GENERATING_MS) return "now";
+  return genUsed >= cap ? "later" : "soon";
+}

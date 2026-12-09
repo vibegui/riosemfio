@@ -120,7 +120,7 @@
         <ol class="upload-steps" aria-label="Etapas da foto">
           <li><span class="upload-bar" aria-hidden="true"></span>Envio<span class="sr-only upload-step-detail"></span></li>
           <li><span class="upload-bar" aria-hidden="true"></span>Análise<span class="sr-only upload-step-detail"></span></li>
-          <li><span class="upload-bar" aria-hidden="true"></span>Fila<span class="sr-only upload-step-detail"></span></li>
+          <li><span class="upload-bar" aria-hidden="true"></span>Sem fio<span class="sr-only upload-step-detail"></span></li>
           <li><span class="upload-bar" aria-hidden="true"></span>Pronta<span class="sr-only upload-step-detail"></span></li>
         </ol>
         <p id="up-msg" class="upload-note" aria-hidden="true"></p>
@@ -178,6 +178,12 @@
   </header>
   <p class="sub">Arrasta pra ver o fio sumir.</p>
   <div id="photo-result-comparison"></div>
+  <p class="share-lead">Mostra pra geral como a rua fica sem fio:</p>
+  <div class="share" id="photo-result-share">
+    <button type="button" class="pill lime" data-share="native">Compartilhar</button>
+    <a class="pill wa" data-share="wa" target="_blank" rel="noopener">WhatsApp</a>
+    <button type="button" class="pill ghost" data-share="copy">Copiar link</button>
+  </div>
 </dialog>
 
 <dialog id="pix" class="pix" aria-labelledby="pix-t">
@@ -214,6 +220,7 @@
   </div>
 </dialog>
 
+<script src="/share.js" defer></script>
 <script src="/app.js" defer></script>
 <script src="/photo-location.js" defer></script>
 </body>

@@ -1,8 +1,9 @@
 import { Hono, type Context } from "hono";
 import { IDENTITY_HEADER, mcpAuthorized } from "./auth";
-import { CLIENT_ID, MAX_BYTES, dayKey, galleryCursor, galleryQuery, parsePhotoLocation, parseSwitches, publicLocation, sniffImage } from "./core";
+import { CLIENT_ID, MAX_BYTES, dayKey, galleryCursor, galleryQuery, parsePhotoLocation, parseSwitches, publicLocation, queueState, sniffImage } from "./core";
 import { handleMcp } from "./mcp";
-import { type Env, PIX_EXPIRES_S, budgets, classify, critique, generate, listPhotos, reclassify, onPixEvent, reject, take, tick, used, validImgSig, verifyAbacatepay } from "./ops";
+import { type Env, PIX_EXPIRES_S, budgets, classifyAndQueue, critique, generate, listPhotos, reclassify, onGenQueue, onPixEvent, reject, shareImage, take, tick, used, validImgSig, verifyAbacatepay } from "./ops";
+import { sharePage, missingPage } from "./share";
 
 type C = Context<{ Bindings: Env }>;
 
@@ -67,19 +68,23 @@ app.post("/api/upload", async (c) => {
   await c.env.DB.prepare("INSERT INTO photos (id, r2_key, mime, created_at, ip_hash, is_test, location) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .bind(id, key, mime, Date.now(), await ipHash(ip(c)), +isTest, location ? JSON.stringify(location) : null)
     .run();
-  c.executionCtx.waitUntil(classify(c.env, id));
+  c.executionCtx.waitUntil(classifyAndQueue(c.env, id));
   return c.json({ id, status: "queued" });
 });
 
 app.get("/api/photo/:id", async (c) => {
   const r = await c.env.DB.prepare(
-    `SELECT status, is_rio, ok, score_wires, score_chaos, score_beauty, caption, credit, credit_url,
+    `SELECT status, is_rio, ok, score_wires, score_chaos, score_beauty, caption, credit, credit_url, generating_at,
         CASE WHEN status = 'generated' AND is_test = 0 THEN location END AS location
      FROM photos WHERE id = ?`,
   )
     .bind(c.req.param("id"))
-    .first<Record<string, unknown> & { location: string | null }>();
-  return r ? c.json({ ...r, location: publicLocation(r.location) }) : c.json({ error: "não achei" }, 404);
+    .first<Record<string, unknown> & { status: string; location: string | null; generating_at: number | null }>();
+  if (!r) return c.json({ error: "não achei" }, 404);
+  const { generating_at, ...rest } = r;
+  // queue: now = being generated right now, soon = the hourly cron, later = today's cap is spent (tomorrow).
+  const queue = r.status === "classified" ? queueState(r, await used(c.env, "gen"), Number(c.env.DAILY_GEN_CAP)) : null;
+  return c.json({ ...rest, queue, location: publicLocation(r.location) });
 });
 
 app.get("/api/gallery", async (c) => {
@@ -123,30 +128,39 @@ app.post("/api/events", async (c) => {
   if (!sameOrigin(c)) return c.json({ error: "origem inválida" }, 403);
   const { success } = await c.env.LIKE_LIMIT.limit({ key: ip(c) });
   if (!success) return c.json({ error: "calma! tente de novo em um minuto" }, 429);
-  const b = await c.req.json<{ client_id?: unknown; switches?: unknown }>().catch(() => ({}) as { client_id?: unknown; switches?: unknown });
-  const items = parseSwitches(b.switches);
-  if (typeof b.client_id !== "string" || !CLIENT_ID.test(b.client_id) || !items) return c.json({ error: "pedido inválido" }, 400);
-  if (!items.length) return c.json({ accepted: 0 });
+  type Body = { client_id?: unknown; switches?: unknown; shares?: unknown };
+  const b = await c.req.json<Body>().catch(() => ({}) as Body);
+  const items = parseSwitches(b.switches ?? {});
+  const shareItems = parseSwitches(b.shares ?? {}); // share clicks: { [photo_id]: n }, same shape
+  if (typeof b.client_id !== "string" || !CLIENT_ID.test(b.client_id) || !items || !shareItems) return c.json({ error: "pedido inválido" }, 400);
+  const ids = [...new Set([...items, ...shareItems].map(([id]) => id))];
+  if (!ids.length) return c.json({ accepted: 0 });
   const known = new Set(
     (
-      await c.env.DB.prepare(`SELECT id FROM photos WHERE id IN (${items.map(() => "?").join(",")}) AND status = 'generated' AND is_test = 0`)
-        .bind(...items.map(([id]) => id))
+      await c.env.DB.prepare(`SELECT id FROM photos WHERE id IN (${ids.map(() => "?").join(",")}) AND status = 'generated' AND is_test = 0`)
+        .bind(...ids)
         .all<{ id: string }>()
     ).results.map((r) => r.id),
   );
   const ok = items.filter(([id]) => known.has(id));
+  const okShares = shareItems.filter(([id]) => known.has(id));
+  const accepted = ok.length + okShares.length;
   // Test traffic is validated end to end but never written.
-  if (c.req.header("x-riosemfio-test") === "1") return c.json({ accepted: ok.length, test: true });
-  if (!ok.length) return c.json({ accepted: 0 });
+  if (c.req.header("x-riosemfio-test") === "1") return c.json({ accepted, test: true });
+  if (!accepted) return c.json({ accepted: 0 });
   const day = dayKey();
   const client = b.client_id.toLowerCase();
   await c.env.DB.batch(
     ok.flatMap(([id, n]) => [
       c.env.DB.prepare("INSERT INTO switch_daily (photo_id, day, switches) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET switches = switches + excluded.switches").bind(id, day, n),
       c.env.DB.prepare("INSERT OR IGNORE INTO switch_devices (photo_id, client_id) VALUES (?, ?)").bind(id, client),
-    ]),
+    ]).concat(
+      okShares.map(([id, n]) =>
+        c.env.DB.prepare("INSERT INTO switch_daily (photo_id, day, switches, shares) VALUES (?, ?, 0, ?) ON CONFLICT DO UPDATE SET shares = shares + excluded.shares").bind(id, day, n),
+      ),
+    ),
   );
-  return c.json({ accepted: ok.length });
+  return c.json({ accepted });
 });
 
 app.get("/api/map", async (c) => {
@@ -162,20 +176,34 @@ app.get("/api/map", async (c) => {
 // Images are public only once generated (classified + made). Admin can see everything.
 app.get("/img/:kind/:id", async (c) => {
   const { kind, id } = c.req.param();
-  if (kind !== "o" && kind !== "g") return c.notFound();
+  if (kind !== "o" && kind !== "g" && kind !== "s") return c.notFound();
   const admin = (await isAdmin(c)) || (await validImgSig(c.env, kind, id, c.req.query("exp"), c.req.query("sig")));
   if (!admin) {
     const r = await c.env.DB.prepare("SELECT 1 FROM photos WHERE id = ? AND status = 'generated' AND is_test = 0").bind(id).first();
     if (!r) return c.notFound();
   }
+  const cache = admin ? "private, no-store" : "public, max-age=86400";
   const obj = await c.env.PHOTOS.get(`${kind}/${id}`);
+  if (!obj && kind === "s") {
+    // Share card: built once on first request (photos generated before it existed), else the "after" image.
+    const built = await shareImage(c.env, id);
+    if (built) return new Response(built, { headers: { "content-type": "image/jpeg", "cache-control": cache } });
+    const g = await c.env.PHOTOS.get(`g/${id}`);
+    if (!g) return c.notFound();
+    return new Response(g.body, { headers: { "content-type": g.httpMetadata?.contentType ?? "image/jpeg", "cache-control": "public, max-age=600" } });
+  }
   if (!obj) return c.notFound();
-  return new Response(obj.body, {
-    headers: {
-      "content-type": obj.httpMetadata?.contentType ?? "image/jpeg",
-      "cache-control": admin ? "private, no-store" : "public, max-age=86400",
-    },
-  });
+  return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "image/jpeg", "cache-control": cache } });
+});
+
+// Share page: public only for generated, non-test photos. Server-rendered so link previews get the OG tags.
+app.get("/f/:id", async (c) => {
+  const p = await c.env.DB.prepare("SELECT id, caption, credit, credit_url FROM photos WHERE id = ? AND status = 'generated' AND is_test = 0")
+    .bind(c.req.param("id"))
+    .first<{ id: string; caption: string | null; credit: string | null; credit_url: string | null }>();
+  if (!p) return c.html(missingPage(), 404);
+  c.header("cache-control", "public, max-age=300");
+  return c.html(sharePage(p, new URL(c.req.url).origin));
 });
 
 app.post("/api/pix", async (c) => {
@@ -280,4 +308,5 @@ app.all("/mcp", async (c) => {
 export default {
   fetch: app.fetch,
   scheduled: (_e: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(tick(env)),
-} satisfies ExportedHandler<Env>;
+  queue: (batch: MessageBatch<{ id: string }>, env: Env) => onGenQueue(batch, env),
+} satisfies ExportedHandler<Env, { id: string }>;

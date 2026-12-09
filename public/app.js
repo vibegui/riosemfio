@@ -243,9 +243,15 @@ const PHOTO_STORAGE_KEY = "riosemfio:photo";
 const PHOTO_STATUS = {
   uploading: { step: 0, pending: true, title: "Enviando sua foto", sub: "Leva uns segundinhos" },
   queued: { step: 1, pending: true, title: "Conferindo sua foto", sub: "Rua do Rio, fio à vista?" },
+  // Approved: the server says which queue (api queue: now | soon | later); see displayStatus().
+  generating: { step: 2, pending: true, title: "Tirando os fios da sua rua…", sub: "Fica aqui, leva uns 20 segundinhos" },
   classified: {
-    step: 2, pending: true, title: "Na fila pra sumir o fio", sub: "*Pode ficar pronta só amanhã*",
-    message: "Sua foto foi aprovada. A gente gera um tanto de fotos por dia; quando o limite de hoje enche, a sua passa pra amanhã. *Pode fechar a página:* ela fica salva neste aparelho e aparece aqui quando você voltar.",
+    step: 2, pending: true, title: "Sua foto tá na fila", sub: "*Fica pronta em breve*",
+    message: "Sua foto foi aprovada e entra na próxima leva. *Pode fechar a página:* ela fica salva neste aparelho e aparece aqui quando você voltar.",
+  },
+  later: {
+    step: 2, pending: true, title: "Fica pronta amanhã", sub: "*Sua foto foi aprovada*",
+    message: "Hoje a gente já tirou o fio de todas as fotos que dava. A sua é das primeiras de amanhã. *Pode fechar a página:* ela fica salva neste aparelho e aparece aqui quando você voltar.",
   },
   generated: { step: 4, title: "Fio sumiu!", sub: "Sua foto ficou pronta" },
   rejected: {
@@ -429,7 +435,7 @@ async function pollPhoto(photo) {
     photo.checking = false;
   }
   if (photo !== trackedPhoto || uploading) return;
-  const status = data?.status === "removed" ? "missing" : data?.status;
+  const status = displayStatus(data);
   if (!Object.hasOwn(PHOTO_STATUS, status)) {
     showUploadStatus(photo.status, "Sua foto foi recebida. Tentando atualizar o status…");
     schedulePoll(photo, 10000);
@@ -442,15 +448,17 @@ async function pollPhoto(photo) {
     try { localStorage.removeItem(PHOTO_STORAGE_KEY); } catch {}
   }
   showUploadStatus(status, undefined, status === "failed" ? PHOTO_STATUS[lastStatus].step : undefined);
-  if (status === "classified" && lastStatus !== status && photo.newUpload) {
+  // Pix only when the photo has to wait: while it's generating, the result is the moment.
+  const waiting = (s) => s === "classified" || s === "later";
+  if (waiting(status) && !waiting(lastStatus) && photo.newUpload) {
     pixTimer = setTimeout(() => {
-      if (photo === trackedPhoto && photo.status === "classified" && !uploading) openPix();
+      if (photo === trackedPhoto && waiting(photo.status) && !uploading) openPix();
     }, 1500);
   }
   if (PHOTO_STATUS[status].pending) {
     if (lastStatus !== status || !photo.statusSince) photo.statusSince = Date.now();
-    const settledInQueue = status === "classified" && Date.now() - photo.statusSince > 60000;
-    const delay = document.hidden || settledInQueue ? 30000 : status === "classified" ? 8000 : 2500;
+    const settledInQueue = waiting(status) && Date.now() - photo.statusSince > 60000;
+    const delay = document.hidden || settledInQueue ? 30000 : waiting(status) ? 8000 : status === "generating" ? 3000 : 2500;
     schedulePoll(photo, delay);
   } else {
     clearTimeout(pixTimer);
@@ -463,6 +471,13 @@ async function pollPhoto(photo) {
   }
 }
 
+/** API status → chip state. An approved photo is generating (now), in line (soon) or waiting for tomorrow's cap (later). */
+function displayStatus(data) {
+  if (data?.status === "removed") return "missing";
+  if (data?.status === "classified") return data.queue === "now" ? "generating" : data.queue === "later" ? "later" : "classified";
+  return data?.status;
+}
+
 function showPhotoResult() {
   if (!readyPhoto || !showPhotoComparison(readyPhoto)) return;
   trackedPhoto.seen = true;
@@ -472,6 +487,7 @@ function showPhotoResult() {
 function showPhotoComparison(photo) {
   if (photoResult.open || $("#pix").open || $("#photo-place").open || document.hidden) return false;
   $("#photo-result-comparison").replaceChildren(card(photo, { eager: true }));
+  shareBar($("#photo-result-share"), photo.id);
   photoResult.showModal();
   return true;
 }
