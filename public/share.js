@@ -53,6 +53,8 @@ function shareBar(el, id) {
 /** Minimal before/after for /f/:id: drag, tap to flip, Antes/Depois buttons, arrow keys. (The home page has its own, with likes.) */
 function baSlider(fig) {
   const ba = fig.querySelector(".ba");
+  const after = fig.querySelector(".after");
+  after.decode().catch(() => {}); // "depois" starts clipped: decode it now so the first tap reveals a ready image
   const btns = fig.querySelectorAll(".seg button");
   let x = 100, start = null, dragging = false;
   const set = (v, anim) => {
@@ -72,7 +74,7 @@ function baSlider(fig) {
     set(((e.clientX - ba.getBoundingClientRect().left) / ba.clientWidth) * 100);
   });
   const end = (e) => {
-    if (start !== null && !dragging && e.type === "pointerup") set(x === 0 ? 100 : 0, true);
+    if (start !== null && !dragging && e.type === "pointerup") (x === 0 ? Promise.resolve() : after.decode().catch(() => {})).then(() => set(x === 0 ? 100 : 0, true));
     start = null;
     dragging = false;
     ba.classList.remove("drag");
