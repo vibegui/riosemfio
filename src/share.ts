@@ -31,7 +31,7 @@ const SHARE_BAR = `<div class="share">
 export function sharePage(p: { id: string; caption: string | null; credit: string | null; credit_url: string | null }, origin: string) {
   const id = encodeURIComponent(p.id);
   const url = `${origin}/f/${id}`;
-  const caption = p.caption?.trim() || "Uma rua do Rio";
+  const caption = p.caption?.trim().replace(/[.\s]+$/, "") || "Uma rua do Rio"; // captions often end in "." already
   const desc = `${caption}. Arrasta pra ver o fio sumir e manda a foto da sua rua também.`;
   const meta = `<meta name="description" content="${esc(desc)}">
 <link rel="canonical" href="${url}">
