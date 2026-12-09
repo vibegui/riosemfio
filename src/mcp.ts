@@ -4,7 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { ADMIN_HTML } from "./admin-ui";
 import { why } from "./core";
-import { type Env, STATUSES, analytics, approve, b64, budgets, generate, getPhoto, listPhotos, reclassify, reject, remove, signedImg } from "./ops";
+import { DONATION_STATUSES, type Env, STATUSES, analytics, approve, b64, budgets, generate, getPhoto, listDonations, listPhotos, reclassify, reject, remove, signedImg } from "./ops";
 
 export const UI = "ui://riosemfio/admin";
 const MCP_APP_MIME = "text/html;profile=mcp-app";
@@ -107,7 +107,23 @@ function server(env: Env, origin: string) {
     async ({ days, include_test }) => ok(await analytics(env, days, include_test)),
   );
 
-  s.registerResource("admin", UI, { mimeType: MCP_APP_MIME, description: "Rio sem Fio admin: queue (moderation + AI debug) and analytics" }, async () => ({
+  s.registerTool(
+    "list_donations",
+    {
+      description:
+        "Pix donations (AbacatePay), newest first: id, amount_cents, status (pending|paid|expired; paid = confirmed by the webhook), created_at, paid_at, is_test. Totals ignore the status filter: generated, paid, pending, conversion_pct, paid_brl (all time), paid_today_brl (Rio day). webhook.last_at/count = verified webhook events received (ignored ones too).",
+      inputSchema: {
+        status: z.enum(DONATION_STATUSES).optional(),
+        include_test: z.boolean().default(false),
+        limit: z.number().int().min(1).max(100).default(30),
+        offset: z.number().int().min(0).default(0),
+      },
+      _meta: ui,
+    },
+    async (f) => ok({ ...(await listDonations(env, f)), ...f }),
+  );
+
+  s.registerResource("admin", UI, { mimeType: MCP_APP_MIME, description: "Rio sem Fio admin: queue (moderation + AI debug), analytics and Pix" }, async () => ({
     // Thumbnails are signed links to this origin: let the host's sandbox load them.
     contents: [{ uri: UI, mimeType: MCP_APP_MIME, text: ADMIN_HTML, _meta: { ui: { csp: { resourceDomains: [origin] } } } }],
   }));

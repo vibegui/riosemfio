@@ -17,7 +17,7 @@ nav button{border:0;background:none;padding:6px 14px;border-radius:999px;cursor:
 nav button[aria-selected=true]{background:var(--lime);color:#111}
 .icon{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:6px 12px;cursor:pointer}
 main{padding:14px}
-section[hidden]{display:none!important}
+[hidden]{display:none!important}
 .err{color:var(--pink);margin:0 0 10px;font-weight:700}
 .empty{padding:24px;text-align:center;color:var(--dim)}
 .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;color:var(--dim)}
@@ -61,10 +61,13 @@ svg{display:block;width:100%;height:160px;background:var(--panel);border:1px sol
 dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:12px;max-width:min(960px,96vw)}
 dialog::backdrop{background:#000a}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pair img{width:100%;border-radius:10px;display:block}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--dim);font-weight:700}
+.chip.paid{background:var(--lime);color:#111}.chip.pending{background:var(--sun);color:#111}.chip.expired{background:#333;color:var(--dim)}
 @media (max-width:560px){.pair{grid-template-columns:1fr}.budget{margin-left:0;width:100%}}
 </style></head><body>
 <header><h1>rio <span>sem fio</span> · admin</h1>
-<nav><button data-tab="fila" aria-selected="true">Fila</button><button data-tab="analytics">Analytics</button></nav>
+<nav><button data-tab="fila" aria-selected="true">Fila</button><button data-tab="analytics">Analytics</button><button data-tab="pix">Pix</button></nav>
 <button class="icon" id="refresh" title="Atualizar">↻</button></header>
 <main><div class="err" id="err"></div>
 <section id="fila">
@@ -77,6 +80,16 @@ dialog::backdrop{background:#000a}
   <button class="icon more" id="more" hidden>Carregar mais</button>
 </section>
 <section id="analytics" hidden></section>
+<section id="pix" hidden>
+  <div class="kpis" id="pixKpis"></div>
+  <div class="bar">
+    <select id="pixStatus"><option value="">todos</option><option value="paid">pagos</option><option value="pending">pendentes</option><option value="expired">expirados</option></select>
+    <select id="pixTest"><option value="false">reais</option><option value="true">reais + teste</option></select>
+    <span class="budget" id="hook"></span>
+  </div>
+  <table><thead><tr><th>valor</th><th>status</th><th>criado</th><th>pago</th></tr></thead><tbody id="pixRows"></tbody></table>
+  <button class="icon more" id="pixMore" hidden>Carregar mais</button>
+</section>
 </main>
 <dialog id="dlg"><div id="dlgBody"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="icon" id="dlgClose">Fechar</button></div></dialog>
 <script>
@@ -217,7 +230,31 @@ async function loadAnalytics() {
     el("div", "note", "Gasto é estimativa: chamadas pagas tentadas × preço de lista, não a fatura do OpenRouter. Pix pago = confirmado pelo webhook da AbacatePay."));
 }
 
-const loaders = { fila: () => loadFila(), analytics: loadAnalytics };
+let pixOffset = 0;
+const brl = (v) => "R$ " + v.toFixed(2).replace(".", ",");
+const stamp = (t) => (t ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
+const PIX_LABEL = { paid: "pago", pending: "pendente", expired: "expirado" };
+async function loadPix(append = false) {
+  if (!append) pixOffset = 0;
+  const args = { limit: PAGE, offset: pixOffset, include_test: $("pixTest").value === "true" };
+  if ($("pixStatus").value) args.status = $("pixStatus").value;
+  const r = await tool("list_donations", args), t = r.totals, kpi = (v, l) => h("div", "kpi", el("b", "", v), el("span", "", l));
+  $("pixKpis").replaceChildren(kpi(t.generated, "Pix gerados"), kpi(t.paid, "pagos"), kpi(String(t.conversion_pct).replace(".", ",") + "%", "conversão"),
+    kpi(brl(t.paid_today_brl), "doado hoje"), kpi(brl(t.paid_brl), "doado (total)"));
+  const m = (Date.now() - r.webhook.last_at) / 60000;
+  $("hook").textContent = "último webhook: " + (!r.webhook.last_at ? "nunca" : m < 1 ? "agora" : m < 60 ? "há " + Math.floor(m) + " min" : m < 1440 ? "há " + Math.floor(m / 60) + " h" : "há " + Math.floor(m / 1440) + " d");
+  $("hook").title = r.webhook.count + " eventos verificados";
+  if (!append) $("pixRows").replaceChildren();
+  $("pixRows").append(...r.donations.map((d) => h("tr", "", el("td", "", brl(d.amount_cents / 100)),
+    h("td", "", el("span", "chip " + d.status, PIX_LABEL[d.status] ?? d.status), " ", d.is_test ? el("span", "chip test", "teste") : null),
+    el("td", "", stamp(d.created_at)), el("td", "", stamp(d.paid_at)))));
+  if (!$("pixRows").children.length) $("pixRows").append(h("tr", "", Object.assign(el("td", "empty", "nenhum Pix"), { colSpan: 4 })));
+  pixOffset += r.donations.length; $("pixMore").hidden = r.donations.length < PAGE;
+}
+$("pixStatus").onchange = $("pixTest").onchange = () => loadPix().catch(fail);
+$("pixMore").onclick = () => loadPix(true).catch(fail);
+
+const loaders = { fila: () => loadFila(), analytics: loadAnalytics, pix: () => loadPix() };
 const loaded = new Set();
 function show(name, force) {
   tab = name; $("err").textContent = "";

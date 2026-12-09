@@ -365,11 +365,56 @@ export async function verifyAbacatepay(raw: string, req: Request, secret: string
  * may also see other projects' charges: unknown ids are ignored, never inserted). Idempotent.
  */
 export async function onPixEvent(env: Env, event: any): Promise<"paid" | "duplicate" | "ignored"> {
+  // Every verified event, ignored ones too: proves AbacatePay can reach us (admin shows "último webhook").
+  await env.DB.prepare(
+    "INSERT INTO counters (k, n) VALUES ('pixhook:n', 1), ('pixhook:at', ?) ON CONFLICT(k) DO UPDATE SET n = CASE k WHEN 'pixhook:n' THEN n + 1 ELSE excluded.n END",
+  )
+    .bind(Date.now())
+    .run();
   const t = event?.data?.transparent;
   if (event?.event !== "transparent.completed" || t?.status !== "PAID" || typeof t.id !== "string") return "ignored";
   const r = await env.DB.prepare("UPDATE donations SET status = 'paid', paid_at = ? WHERE id = ? AND status != 'paid'").bind(Date.now(), t.id).run();
   if (r.meta.changes > 0) return "paid";
   return (await env.DB.prepare("SELECT 1 FROM donations WHERE id = ?").bind(t.id).first()) ? "duplicate" : "ignored";
+}
+
+export const DONATION_STATUSES = ["pending", "paid", "expired"] as const;
+
+/** Admin Pix view: rows (newest first) + totals over all donations (status filter only narrows the rows). */
+export async function listDonations(
+  env: Env,
+  f: { status?: (typeof DONATION_STATUSES)[number]; include_test?: boolean; limit?: number; offset?: number } = {},
+) {
+  const test = f.include_test ? "" : "AND is_test = 0";
+  const [rows, t, hook] = await Promise.all([
+    env.DB.prepare(
+      `SELECT id, amount_cents, status, created_at, paid_at, is_test FROM donations WHERE (?1 IS NULL OR status = ?1) ${test}
+       ORDER BY created_at DESC LIMIT ?2 OFFSET ?3`,
+    )
+      .bind(f.status ?? null, Math.min(f.limit ?? 30, 100), f.offset ?? 0)
+      .all<Record<string, any>>(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS generated, COALESCE(SUM(status = 'paid'), 0) AS paid, COALESCE(SUM(status = 'pending'), 0) AS pending,
+        COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_cents END), 0) AS paid_cents,
+        COALESCE(SUM(CASE WHEN status = 'paid' AND ${DAY_SQL("paid_at")} = ?1 THEN amount_cents END), 0) AS paid_today_cents
+       FROM donations WHERE 1 ${test}`,
+    )
+      .bind(dayKey())
+      .first<{ generated: number; paid: number; pending: number; paid_cents: number; paid_today_cents: number }>(),
+    env.DB.prepare("SELECT k, n FROM counters WHERE k IN ('pixhook:n', 'pixhook:at')").all<{ k: string; n: number }>(),
+  ]);
+  const h: Record<string, number> = Object.fromEntries(hook.results.map((r) => [r.k, r.n]));
+  const { paid_cents, paid_today_cents, ...n } = t!;
+  return {
+    donations: rows.results,
+    totals: {
+      ...n,
+      conversion_pct: n.generated ? +((n.paid / n.generated) * 100).toFixed(1) : 0,
+      paid_brl: paid_cents / 100,
+      paid_today_brl: paid_today_cents / 100,
+    },
+    webhook: { last_at: (h["pixhook:at"] ?? null) as number | null, count: h["pixhook:n"] ?? 0 }, // verified events received, ignored ones included
+  };
 }
 
 // ---------- signed image links (MCP app <img> can't send the bearer header) ----------

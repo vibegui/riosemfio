@@ -89,8 +89,8 @@ test("CORS: deco.chat preflight gets 204 + headers, its 401 is readable; other o
 test("tools/list has the admin tools and the MCP App resource", async () => {
   const { env } = setup();
   const { tools } = await rpc(env, "tools/list");
-  expect(tools.map((t: any) => t.name).sort()).toEqual(["analytics", "approve", "generate_now", "get_submission", "list_submissions", "reclassify", "reject", "remove"]);
-  expect(tools.filter((t: any) => t._meta?.ui?.resourceUri === "ui://riosemfio/admin").map((t: any) => t.name)).toEqual(["list_submissions", "get_submission", "analytics"]);
+  expect(tools.map((t: any) => t.name).sort()).toEqual(["analytics", "approve", "generate_now", "get_submission", "list_donations", "list_submissions", "reclassify", "reject", "remove"]);
+  expect(tools.filter((t: any) => t._meta?.ui?.resourceUri === "ui://riosemfio/admin").map((t: any) => t.name)).toEqual(["list_submissions", "get_submission", "analytics", "list_donations"]);
   const { contents } = await rpc(env, "resources/read", { uri: "ui://riosemfio/admin" });
   expect(contents[0].mimeType).toBe("text/html;profile=mcp-app");
   expect(contents[0].text).toContain('"list_submissions"');

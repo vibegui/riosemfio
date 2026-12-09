@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import worker from "../src/index";
-import { abacatepaySignature, analytics, tick } from "../src/ops";
+import { abacatepaySignature, analytics, listDonations, tick } from "../src/ops";
 import { fakeD1 } from "./helpers";
 
 const SECRET = "s".repeat(64);
@@ -90,4 +90,34 @@ test("analytics: Pix created/paid/R$ per day, tests excluded; cron expires old p
 
   await hook(e, paid("pix_char_5")); // paid after it expired
   expect(e.DB.raw.query("SELECT status FROM donations WHERE id = 'pix_char_5'").get()).toEqual({ status: "paid" });
+});
+
+test("list_donations: rows + totals (tests excluded unless asked), status filter, last webhook (ignored events count)", async () => {
+  const e = env();
+  const none = await listDonations(e);
+  expect(none.webhook).toEqual({ last_at: null, count: 0 });
+  expect(none.totals).toEqual({ generated: 0, paid: 0, pending: 0, conversion_pct: 0, paid_brl: 0, paid_today_brl: 0 });
+
+  await createPix(e, 5);
+  await createPix(e, 10);
+  await createPix(e, 20);
+  await createPix(e, 7, true);
+  await hook(e, paid("pix_char_10"));
+  await hook(e, paid("pix_char_7"));
+  await hook(e, paid("pix_char_other_project")); // ignored but verified
+  await hook(e, paid("pix_char_5"), { secret: "nope" }); // unverified: not recorded
+  e.DB.raw.run("UPDATE donations SET paid_at = paid_at - 2 * 86400000 WHERE id = 'pix_char_10'"); // paid 2 days ago
+  e.DB.raw.run("UPDATE donations SET status = 'paid', paid_at = ? WHERE id = 'pix_char_20'", [Date.now()]);
+
+  const r = await listDonations(e);
+  expect(r.totals).toEqual({ generated: 3, paid: 2, pending: 1, conversion_pct: 66.7, paid_brl: 30, paid_today_brl: 20 });
+  expect(r.donations.map((d: any) => d.id).sort()).toEqual(["pix_char_10", "pix_char_20", "pix_char_5"]);
+  expect(r.webhook.count).toBe(3);
+  expect(Date.now() - r.webhook.last_at!).toBeLessThan(5000);
+
+  const t = await listDonations(e, { include_test: true, status: "paid", limit: 1 });
+  expect(t.totals).toMatchObject({ generated: 4, paid: 3, paid_brl: 37, paid_today_brl: 27 });
+  expect(t.donations).toHaveLength(1);
+  expect(t.donations[0].status).toBe("paid");
+  expect((await listDonations(e, { status: "pending" })).donations.map((d: any) => d.id)).toEqual(["pix_char_5"]);
 });
