@@ -57,6 +57,19 @@ export function eligible(s: Scores): boolean {
   return s.is_rio && s.ok && s.wires >= 4;
 }
 
+/** Admin debug: one line saying why a photo is (not) a generation candidate, per eligible() and RANK_SQL. */
+export function why(p: { status: string; is_rio: number | null; ok: number | null; score_wires: number | null; score_chaos: number | null; score_beauty: number | null; error?: string | null }): string {
+  if (p.status === "removed") return "removida pelo admin";
+  if (p.status === "generated") return "já gerada";
+  if (p.score_wires == null) return p.status === "failed" ? `falhou: ${p.error ?? "?"}` : "ainda não avaliada";
+  if (!p.is_rio) return "não parece Rio";
+  if (!p.ok) return "não é segura (rosto, texto, nudez ou violência)";
+  if (p.score_wires < 4) return `poucos fios (${p.score_wires}/10, precisa ≥ 4)`;
+  const rank = (p.score_beauty ?? 0) * 2 + p.score_wires + (p.score_chaos ?? 0);
+  const tail = p.status === "rejected" ? " · rejeitada pelo admin" : p.status === "failed" ? ` · falhou: ${p.error ?? "?"}` : "";
+  return `elegível · rank ${rank} (beleza×2 + fios + caos)${tail}`;
+}
+
 /** Ranking used by the cron: striking photos with the most wires first. */
 export const RANK_SQL = "(score_beauty * 2 + score_wires + score_chaos)";
 

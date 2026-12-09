@@ -12,7 +12,9 @@
     "db:local": "wrangler d1 migrations apply riosemfio --local"
   },
   "dependencies": {
-    "hono": "^4.12.30"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "hono": "^4.12.30",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261207.1",

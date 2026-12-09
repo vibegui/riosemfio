@@ -35,3 +35,8 @@ Project-specific OpenRouter key: `scripts/openrouter-key.sh riosemfio <limit_usd
 provisioning key in Keychain `openrouter-provisioning` or `~/.config/openrouter/provisioning`).
 Admin: `curl -H "authorization: Bearer $ADMIN_TOKEN" https://<host>/admin/photos` (also
 `POST /admin/generate/:id`, `/admin/classify/:id`, `/admin/reject/:id`, `/admin/tick`).
+
+Admin MCP App: `https://riosemfio.com/mcp` (Streamable HTTP, same scheme as builders-day: `src/mcp.ts`, UI in
+`src/admin-ui.ts` as `ui://riosemfio/admin`). Auth: deco.chat identity JWT for an `ADMIN_EMAILS` address, or
+`ADMIN_TOKEN` (Bearer / `x-mcp-auth` / `?token=`). Tools reuse `src/ops.ts`; `generate_now` goes through `take("gen")`,
+`reclassify` through `take("upload")`. Thumbnails are 1h HMAC-signed `/img` links (key = `ADMIN_TOKEN`).
