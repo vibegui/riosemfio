@@ -18,6 +18,12 @@ account (`account_id` in `wrangler.jsonc`).
 - Images are served only when `status = 'generated'` and not test. Originals stay private otherwise.
 - Test uploads: header `x-riosemfio-test: 1` sets `is_test = 1`, excluded from gallery and cron.
 
+## Shipping (standing approval from Gui)
+Don't ask before shipping in this project. Every change goes out as a PR that is merged right away
+(`gh pr create` then `gh pr merge --squash`; GitHub auto-merge isn't available on this private
+repo), then deployed from `main` (`bun run deploy`, until Workers Builds deploys on push). Still: `bun run check`
+and `bun test` green first, never force-push `main`, and never weaken the cost caps above.
+
 ## Run
 ```bash
 bun install && bun run check && bun test
