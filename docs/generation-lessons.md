@@ -38,3 +38,16 @@ Critique calibration: on the 11 v1 results Jev's `over_renovated` was ≥ 0.81 o
 human-bad v1 results scored 0.22-0.51, human-good 0.64-0.87 (except 54360163 at 0.23). `bare_poles_remaining`
 caught both v1 photos with bare poles (0.67, 0.85) but missed 899b6644 v2 (0.57, just under 0.6).
 Jev has no question for "tram contact wire removed" and didn't notice it: if v3 still drops it, add one.
+
+## v3 results (2026-12-09, 2 regenerations with `?force=1`)
+
+| Photo | v3 result | Jev critique |
+|---|---|---|
+| edc3fef1 (Santa Teresa Street5) | Bonde contact wire, its span wires with insulators and the iron pole with the curved lamp kept. Facade cable bundles and the wooden telecom pole gone, no bare poles. Graffiti on the shutter, facades, plants, sidewalk litter all kept: same place. Best result for this photo so far (v2 had added trees, bins and lanterns). | quality 5, `wires_remaining` 0.73 (flagged), bare_poles 0.40, same_place 0.87 |
+| 44c4e7c9 (Santa Teresa Street7) | Contact wire above the rails kept with a span wire. Wooden poles became two period cast-iron lampposts (the v2 rule allows it), no grey block artifacts. But the two curved-arm street lamps by the yellow house were removed, and a thinner pole stub with a couple of wires is left behind it. | quality 5, `wires_remaining` 0.78 (flagged), bare_poles 0.53, same_place 0.73 |
+
+Lesson: describing the contact wire (what it looks like, why it stays) worked where listing it didn't: 2/2 kept it, so no
+`tram_wire_removed` question was added. New problem: once the tram wires stay, Jev's `wires_remaining` reads them as
+leftovers despite the "doesn't count" note (0.73, 0.78), so every good bonde photo gets `needs_review`. If that holds on
+more bonde photos, tell Jev what the tram wiring looks like (one wire above the rails, span wires with insulators to
+poles) or raise the bar for that flag. Street lamps can still disappear when poles are swapped for lampposts.
