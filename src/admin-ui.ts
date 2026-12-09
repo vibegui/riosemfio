@@ -63,6 +63,8 @@ dialog::backdrop{background:#000a}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pair img{width:100%;border-radius:10px;display:block}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--dim);font-weight:700}
+.sw td img{width:56px;height:42px;object-fit:cover;border-radius:6px;display:block}
+.sw th[data-k]{cursor:pointer}.sw th[aria-sort]{color:var(--lime)}.sw .cap{max-width:260px;font-size:12px;color:var(--dim)}
 .chip.paid{background:var(--lime);color:#111}.chip.pending{background:var(--sun);color:#111}.chip.expired{background:#333;color:var(--dim)}
 @media (max-width:560px){.pair{grid-template-columns:1fr}.budget{margin-left:0;width:100%}}
 </style></head><body>
@@ -227,7 +229,26 @@ async function loadAnalytics() {
     el("h2", "", "envios por dia (status atual)"), bars(r.series, up), legend(up),
     el("h2", "", "gerações por dia"), bars(genSeries, gen), legend([["geradas", "#c6ff3d"], ["chamadas sem imagem", "#1d5c47"]]),
     el("h2", "", "Pix por dia"), bars(pixSeries, pix), legend([["pagos", "#c6ff3d"], ["gerados sem pagamento", "#a9c7b8"]]),
+    el("h2", "", "trocas antes/depois por dia · " + t.switches + " em 30d"), bars(r.series, [["switches", "#2ec4ff"]]),
+    el("h2", "", "trocas por foto (todas as datas)"), switchTable(r.switch_photos),
     el("div", "note", "Gasto é estimativa: chamadas pagas tentadas × preço de lista, não a fatura do OpenRouter. Pix pago = confirmado pelo webhook da AbacatePay."));
+}
+
+/** Per-photo switches: click a header to sort (desc). */
+function switchTable(rows) {
+  if (!rows.length) return el("div", "empty", "nenhuma troca registrada ainda");
+  const cols = [["switches", "trocas"], ["devices", "aparelhos"], ["avg", "média/aparelho"], ["likes", "curtidas"]];
+  const body = el("tbody");
+  const th = ([k, l]) => { const n = el("th", "", l); n.dataset.k = k; n.onclick = () => draw(k); return n; };
+  const head = h("tr", "", el("th", "", "foto"), el("th", "", "legenda"), ...cols.map(th));
+  const draw = (by) => {
+    for (const c of head.querySelectorAll("th[data-k]")) c.dataset.k === by ? c.setAttribute("aria-sort", "descending") : c.removeAttribute("aria-sort");
+    body.replaceChildren(...[...rows].sort((a, b) => b[by] - a[by]).map((p) => h("tr", "",
+      h("td", "", p.thumb ? img(p.thumb, p.id, "g") : el("span", "", "–")), el("td", "cap", p.caption || p.id),
+      ...cols.map(([c]) => el("td", "", String(p[c]).replace(".", ","))))));
+  };
+  draw("switches");
+  return h("table", "sw", h("thead", "", head), body);
 }
 
 let pixOffset = 0;

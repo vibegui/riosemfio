@@ -100,11 +100,15 @@ function server(env: Env, origin: string) {
     "analytics",
     {
       description:
-        "Last N days per Rio day: uploads (by upload day, each with its current status: classified/rejected/failed/removed/queued), generated (by generation day), gen_units (paid calls attempted); totals, today's caps, estimated image spend (USD, estimate), Pix donations (pix_created by creation day, pix_paid + pix_paid_cents by payment day; paid = confirmed by AbacatePay's webhook).",
+        "Last N days per Rio day: uploads (by upload day, each with its current status: classified/rejected/failed/removed/queued), generated (by generation day), gen_units (paid calls attempted); totals, today's caps, estimated image spend (USD, estimate), Pix donations (pix_created by creation day, pix_paid + pix_paid_cents by payment day; paid = confirmed by AbacatePay's webhook). switches = before/after flips in the gallery per day; switch_photos = top 100 photos by switches (all time): switches, unique devices, avg per device, likes, 1h thumbnail.",
       inputSchema: { days: z.number().int().min(1).max(90).default(30), include_test: z.boolean().default(false) },
       _meta: ui,
     },
-    async ({ days, include_test }) => ok(await analytics(env, days, include_test)),
+    async ({ days, include_test }) => {
+      const a = await analytics(env, days, include_test);
+      const thumbs = await Promise.all(a.switch_photos.map((p) => signedImg(env, origin, "g", p.id)));
+      return ok({ ...a, switch_photos: a.switch_photos.map((p, i) => ({ ...p, thumb: thumbs[i] })) });
+    },
   );
 
   s.registerTool(

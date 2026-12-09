@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { IDENTITY_HEADER, mcpAuthorized } from "./auth";
-import { CLIENT_ID, MAX_BYTES, dayKey, galleryCursor, galleryQuery, parsePhotoLocation, publicLocation, sniffImage } from "./core";
+import { CLIENT_ID, MAX_BYTES, dayKey, galleryCursor, galleryQuery, parsePhotoLocation, parseSwitches, publicLocation, sniffImage } from "./core";
 import { handleMcp } from "./mcp";
 import { type Env, PIX_EXPIRES_S, budgets, classify, critique, generate, listPhotos, reclassify, onPixEvent, reject, take, tick, used, validImgSig, verifyAbacatepay } from "./ops";
 
@@ -116,6 +116,37 @@ app.post("/api/like/:id", async (c) => {
     c.env.DB.prepare("UPDATE photos SET like_count = (SELECT COUNT(*) FROM likes WHERE photo_id = ?1) WHERE id = ?1 RETURNING like_count").bind(id),
   ]);
   return c.json({ liked: b.liked, count: (r.results[0] as { like_count: number }).like_count });
+});
+
+// Before/after switches, batched by the page (≤ 1 request / 5 s + one beacon on hide). Aggregated per photo per day.
+app.post("/api/events", async (c) => {
+  if (!sameOrigin(c)) return c.json({ error: "origem inválida" }, 403);
+  const { success } = await c.env.LIKE_LIMIT.limit({ key: ip(c) });
+  if (!success) return c.json({ error: "calma! tente de novo em um minuto" }, 429);
+  const b = await c.req.json<{ client_id?: unknown; switches?: unknown }>().catch(() => ({}) as { client_id?: unknown; switches?: unknown });
+  const items = parseSwitches(b.switches);
+  if (typeof b.client_id !== "string" || !CLIENT_ID.test(b.client_id) || !items) return c.json({ error: "pedido inválido" }, 400);
+  if (!items.length) return c.json({ accepted: 0 });
+  const known = new Set(
+    (
+      await c.env.DB.prepare(`SELECT id FROM photos WHERE id IN (${items.map(() => "?").join(",")}) AND status = 'generated' AND is_test = 0`)
+        .bind(...items.map(([id]) => id))
+        .all<{ id: string }>()
+    ).results.map((r) => r.id),
+  );
+  const ok = items.filter(([id]) => known.has(id));
+  // Test traffic is validated end to end but never written.
+  if (c.req.header("x-riosemfio-test") === "1") return c.json({ accepted: ok.length, test: true });
+  if (!ok.length) return c.json({ accepted: 0 });
+  const day = dayKey();
+  const client = b.client_id.toLowerCase();
+  await c.env.DB.batch(
+    ok.flatMap(([id, n]) => [
+      c.env.DB.prepare("INSERT INTO switch_daily (photo_id, day, switches) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET switches = switches + excluded.switches").bind(id, day, n),
+      c.env.DB.prepare("INSERT OR IGNORE INTO switch_devices (photo_id, client_id) VALUES (?, ?)").bind(id, client),
+    ]),
+  );
+  return c.json({ accepted: ok.length });
 });
 
 app.get("/api/map", async (c) => {

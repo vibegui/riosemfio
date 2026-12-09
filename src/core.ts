@@ -184,3 +184,17 @@ export function galleryQuery(sort: unknown, cursor: unknown, limit: unknown) {
 }
 
 export const galleryCursor = (r: { like_count: number; generated_at: number; id: string }) => `${r.like_count}.${r.generated_at}.${r.id}`;
+
+/** Body of POST /api/events: { [photo_id]: n } → at most 50 photos, each n clamped to 1..50. null = malformed. */
+export const MAX_SWITCH = 50;
+export function parseSwitches(raw: unknown): [string, number][] | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out: [string, number][] = [];
+  for (const [id, v] of Object.entries(raw)) {
+    const n = Math.floor(Number(v));
+    if (!/^[\w-]{1,64}$/.test(id) || !(n >= 1)) continue;
+    out.push([id, Math.min(n, MAX_SWITCH)]);
+    if (out.length === MAX_SWITCH) break;
+  }
+  return out;
+}

@@ -83,6 +83,25 @@ async function setLike(fig, p, on) {
   else apply(!on, prev);
 }
 
+// ---------- switch analytics: before/after flips per photo, batched (≤ 1 request / 5 s, plus one beacon on hide) ----------
+const switches = {};
+let switchTimer = 0;
+function trackSwitch(id) {
+  switches[id] = (switches[id] || 0) + 1;
+  switchTimer ||= setTimeout(flushSwitches, 5000);
+}
+function flushSwitches() {
+  clearTimeout(switchTimer);
+  switchTimer = 0;
+  const ids = Object.keys(switches);
+  if (!ids.length) return;
+  const body = JSON.stringify({ client_id: clientId, switches: { ...switches } });
+  ids.forEach((id) => delete switches[id]);
+  try { navigator.sendBeacon("/api/events", new Blob([body], { type: "application/json" })); } catch {} // best effort, never retried
+}
+addEventListener("pagehide", flushSwitches);
+document.addEventListener("visibilitychange", () => document.hidden && flushSwitches());
+
 function popHeart(fig) {
   const pop = $(".pop", fig);
   pop.classList.remove("show");
@@ -121,7 +140,7 @@ function card(p, { eager = false } = {}) {
   showLike(fig, p);
   $(".like", fig).addEventListener("click", () => setLike(fig, p, !liked.has(p.id)));
   // Double tap / double click = like (never unlike), like Instagram.
-  compare(fig, () => (popHeart(fig), setLike(fig, p, true)));
+  compare(fig, () => (popHeart(fig), setLike(fig, p, true)), () => trackSwitch(p.id));
   return fig;
 }
 
@@ -135,9 +154,10 @@ function photoCredit(photo) {
 }
 
 /** Before/after: drag the divider or use the Antes/Depois buttons. x = % of "antes" showing.
- *  Two taps within DOUBLE_MS = like. A single tap does nothing, so the view never jumps. */
+ *  Two taps within DOUBLE_MS = like. A single tap does nothing, so the view never jumps.
+ *  onSwitch fires when the side mostly showing (antes > 50 > depois) changes: button, keyboard, or a drag of ≥ 10%. */
 const DOUBLE_MS = 280;
-function compare(fig, onDouble) {
+function compare(fig, onDouble, onSwitch) {
   const ba = $(".ba", fig);
   const btns = fig.querySelectorAll(".seg button");
   let x = 50;
@@ -151,11 +171,16 @@ function compare(fig, onDouble) {
   };
   const flip = () => set(x === 0 ? 100 : 0, true);
   set(50);
+  let shown = null; // side last counted; the 50/50 start counts as neither
+  const commit = () => {
+    const side = x > 50 ? "antes" : x < 50 ? "depois" : null;
+    if (side && side !== shown) (shown = side), onSwitch?.();
+  };
 
-  btns.forEach((b) => b.addEventListener("click", () => set(Number(b.dataset.x), true)));
+  btns.forEach((b) => b.addEventListener("click", () => (set(Number(b.dataset.x), true), commit())));
 
   // Horizontal drag = slide; double tap = like. touch-action: pan-y keeps vertical scroll native.
-  let start = null, dragging = false, lastTap = 0;
+  let start = null, dragging = false, lastTap = 0, dragFrom = 50;
   const at = (e) => ((e.clientX - ba.getBoundingClientRect().left) / ba.clientWidth) * 100;
   ba.addEventListener("pointerdown", (e) => {
     if (e.button) return;
@@ -165,7 +190,7 @@ function compare(fig, onDouble) {
   ba.addEventListener("pointermove", (e) => {
     if (start === null) return;
     if (!dragging && Math.abs(e.clientX - start) < 6) return;
-    if (!dragging) (dragging = true), ba.setPointerCapture(e.pointerId), ba.classList.add("drag");
+    if (!dragging) (dragging = true), (dragFrom = x), ba.setPointerCapture(e.pointerId), ba.classList.add("drag");
     set(at(e));
   });
   const end = (e) => {
@@ -174,6 +199,7 @@ function compare(fig, onDouble) {
       if (onDouble && e.timeStamp - lastTap < DOUBLE_MS) (lastTap = 0), onDouble();
       else lastTap = e.timeStamp;
     }
+    if (dragging && Math.abs(x - dragFrom) >= 10) commit(); // tiny drags never count
     start = null;
     dragging = false;
     ba.classList.remove("drag");
@@ -187,6 +213,7 @@ function compare(fig, onDouble) {
     if (k !== undefined) set(k, e.key === "Home" || e.key === "End");
     else if (e.key === "Enter" || e.key === " ") flip();
     else return;
+    commit();
     e.preventDefault();
   });
 }
