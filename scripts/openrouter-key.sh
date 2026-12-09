@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Create a project-specific OpenRouter key with a USD limit and store it straight into the
-# Worker secret OPENROUTER_API_KEY. The key itself is never printed.
+# Create a project-specific OpenRouter key with a USD limit and store it in the Worker
+# secret OPENROUTER_API_KEY and in .dev.vars. The key itself is never printed.
 # Usage: scripts/openrouter-key.sh <name> <limit_usd>
 set -euo pipefail
 
@@ -20,5 +20,11 @@ res="$(curl -fsS https://openrouter.ai/api/v1/keys \
   -d "$body")"
 unset prov
 
-jq -r '.key' <<<"$res" | bunx wrangler secret put OPENROUTER_API_KEY
+key="$(jq -r '.key' <<<"$res")"
+printf '%s' "$key" | bunx wrangler secret put OPENROUTER_API_KEY
+# Same key in .dev.vars (gitignored, 0600) so local dev and scripts use the project key too.
+touch .dev.vars && chmod 600 .dev.vars
+{ grep -v '^OPENROUTER_API_KEY=' .dev.vars || true; printf 'OPENROUTER_API_KEY=%s\n' "$key"; } > .dev.vars.tmp
+mv .dev.vars.tmp .dev.vars && chmod 600 .dev.vars
+unset key
 jq -r '.data | "created OpenRouter key hash=\(.hash) name=\(.name) limit=\(.limit)"' <<<"$res"
