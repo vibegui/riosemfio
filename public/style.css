@@ -227,7 +227,7 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .empty { color: var(--dim); font-weight: 600; }
 
 /* before/after: "depois" sits on top, clipped from the left by --x (the % of "antes" showing) */
-.ba { --x: 50%; position: relative; aspect-ratio: 4 / 3; background: #000; touch-action: pan-y; cursor: ew-resize;
+.ba { --x: 100%; position: relative; aspect-ratio: 4 / 3; background: #000; touch-action: pan-y; cursor: ew-resize;
   user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; outline: none; }
 .ba img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; pointer-events: none; }
 .ba .after { clip-path: inset(0 0 0 var(--x)); }
