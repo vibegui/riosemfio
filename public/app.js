@@ -134,8 +134,8 @@ function photoCredit(photo) {
   return link;
 }
 
-/** Before/after: drag the divider, tap the photo or the Antes/Depois buttons to flip. x = % of "antes" showing.
- *  A tap flips at once; a second tap within DOUBLE_MS flips back and counts as a double tap (like). */
+/** Before/after: drag the divider or use the Antes/Depois buttons. x = % of "antes" showing.
+ *  Two taps within DOUBLE_MS = like. A single tap does nothing, so the view never jumps. */
 const DOUBLE_MS = 280;
 function compare(fig, onDouble) {
   const ba = $(".ba", fig);
@@ -154,7 +154,7 @@ function compare(fig, onDouble) {
 
   btns.forEach((b) => b.addEventListener("click", () => set(Number(b.dataset.x), true)));
 
-  // Tap = flip, horizontal drag = slide. touch-action: pan-y keeps vertical scroll native.
+  // Horizontal drag = slide; double tap = like. touch-action: pan-y keeps vertical scroll native.
   let start = null, dragging = false, lastTap = 0;
   const at = (e) => ((e.clientX - ba.getBoundingClientRect().left) / ba.clientWidth) * 100;
   ba.addEventListener("pointerdown", (e) => {
@@ -170,8 +170,8 @@ function compare(fig, onDouble) {
   });
   const end = (e) => {
     if (start !== null && !dragging && e.type === "pointerup") {
-      flip();
-      if (onDouble && e.timeStamp - lastTap < DOUBLE_MS) (flip(), (lastTap = 0), onDouble());
+      // A tap never changes the view (that's what drag and the Antes/Depois buttons are for), so a double tap only likes.
+      if (onDouble && e.timeStamp - lastTap < DOUBLE_MS) (lastTap = 0), onDouble();
       else lastTap = e.timeStamp;
     }
     start = null;
