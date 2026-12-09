@@ -136,6 +136,7 @@ function card(p) {
     score("fios", p.score_wires, "var(--pink)"), score("caos", p.score_chaos, "var(--sun)"), score("beleza", p.score_beauty, "var(--lime)"),
     p.caption ? el("div", "caption", "“" + p.caption + "”") : null,
     el("div", "why" + (eligibleNow ? "" : " no"), "por quê: " + p.why),
+    p.critique_score == null ? null : el("div", "why" + (p.needs_review ? " no" : ""), "autocrítica (Jev, prompt v" + (p.gen_prompt_version ?? 1) + "): " + p.critique_score + "/10" + (p.needs_review ? " · revisar: " + (JSON.parse(p.critique).flags ?? []).join(", ") : " ✓")),
     p.error ? el("div", "error", p.error) : null,
     p.raw ? h("details", "", el("summary", "", "resposta crua da IA"), el("pre", "", pretty(p.raw))) : null,
     h("div", "actions",

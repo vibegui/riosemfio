@@ -88,11 +88,49 @@ export function findImage(o: unknown): { data: string; mime: string } | null {
 
 export const CAPTION_PROMPT = "Write one short caption in Brazilian Portuguese (at most 10 words) for this street photo. Answer with the caption only.";
 
-export const GENERATE_PROMPT = `Edit this exact photo of Rio de Janeiro. Keep the same camera angle, framing, light, weather, people, buildings and landmarks.
-Remove every exposed overhead electrical and telecom wire, tangled cable and improvised connection, as if all wiring were buried underground.
-Then add only credible, modest urban improvements a good city government could build: clean sidewalks, restored facades, tidy signage, street trees, working street lights, organized trash bins.
-Do not change the identity of the place, do not add skyscrapers, do not make it look like Europe. It must still clearly be Rio: tropical, colorful, alive. A "Zurique Tropical".
-Photorealistic, same resolution and aspect ratio as the input.`;
+/** Bump when GENERATE_PROMPT changes; stored per generation (gen_prompt_version) so results stay comparable.
+ * Read docs/generation-lessons.md before changing the prompt. */
+export const PROMPT_VERSION = 2;
+
+export const GENERATE_PROMPT = `Edit this exact photo of Rio de Janeiro and change as little as possible: same camera angle, framing, light, weather, people, vehicles, buildings and landmarks.
+Remove every exposed overhead electrical and telecom cable, tangled wire and improvised connection, as if all wiring were buried underground.
+Utility poles that only carried those cables go too. Where a pole also held a street light, leave a simple period cast-iron lamppost instead. Never leave bare poles or cut cable ends.
+Keep everything that is not utility wiring: tram (bonde) rails and their overhead contact wire, existing street lamps, traffic lights and signs.
+Do not renovate or redesign anything. Keep facades exactly as they are, with exposed brick, peeling paint, stains, graffiti and murals. Keep storefronts, shop signs and names. Keep the street layout, sidewalks, curbs and lane markings: no new medians, lanes, benches or planted strips.
+At most one or two small, credible touches (a street tree in an existing tree pit, a trash bin), and only if they do not change the look of the place.
+It must still clearly be the same Rio street: tropical, colorful, alive. Photorealistic, same resolution and aspect ratio as the input.`;
+
+/** Jev's self-critique of a generation: state = [original, edited]. Typed questions, no free text. */
+export const CRITIQUE_QUESTIONS = {
+  wires_remaining: { type: "noul", instructions: "In the EDITED image (the second one), exposed overhead electrical or telecom cables are still visible. A tram's overhead contact wire does not count." },
+  bare_poles_remaining: { type: "noul", instructions: "In the EDITED image, utility poles are left standing with no cables attached (bare poles), or cut cable ends hang from poles or walls. Street lamps do not count." },
+  same_place: { type: "noul", instructions: "The EDITED image is recognizably the same place as the ORIGINAL: same buildings, facades, storefronts, street layout, vehicles and people, with only the wiring (and at most a small touch) changed." },
+  over_renovated: { type: "noul", instructions: "The EDITED image renovates or redesigns what the ORIGINAL had: restored facades or ornaments, erased graffiti, exposed brick or peeling paint, new storefronts or signs, new medians, lane markings, sidewalks or curbs, or removed street lamps or tram wire." },
+  quality: { type: "score", instructions: "How good is the EDITED image as 'the same photo without exposed wires'?", criteria: levels("Broken, or a different place", "Wires barely removed, or the place changed a lot", "Wires mostly removed but with clear leftovers or noticeable changes", "Wires removed, place intact, minor issues", "Flawless: no wires, same place, photorealistic") },
+} as const;
+export const CRITIQUE_MIN = 5; // quality 0-10 below this flags the generation for review
+
+export type Critique = { wires_remaining: boolean; bare_poles_remaining: boolean; same_place: boolean; over_renovated: boolean; score: number; flags: string[]; needs_review: boolean };
+
+/** Map Jev's critique answers. Missing answers are the cautious side: they flag. */
+export function fromCritique(a: JevAnswers): Critique {
+  const p = (q: keyof typeof CRITIQUE_QUESTIONS) => a[q]?.noul;
+  const c = {
+    wires_remaining: (p("wires_remaining") ?? 1) >= YES,
+    bare_poles_remaining: (p("bare_poles_remaining") ?? 1) >= YES,
+    same_place: (p("same_place") ?? 0) >= YES,
+    over_renovated: (p("over_renovated") ?? 1) >= YES,
+    score: Math.max(0, Math.min(10, Math.round(((a.quality?.score ?? 0) / (CRITIQUE_QUESTIONS.quality.criteria.length - 1)) * 10))),
+  };
+  const flags = [
+    c.wires_remaining && "wires_remaining",
+    c.bare_poles_remaining && "bare_poles_remaining",
+    !c.same_place && "not_same_place",
+    c.over_renovated && "over_renovated",
+    c.score < CRITIQUE_MIN && "low_score",
+  ].filter((f): f is string => !!f);
+  return { ...c, flags, needs_review: flags.length > 0 };
+}
 
 export type PhotoLocation = { address?: string; lat?: number; lng?: number };
 

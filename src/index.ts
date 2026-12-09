@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { IDENTITY_HEADER, mcpAuthorized } from "./auth";
 import { MAX_BYTES, dayKey, parsePhotoLocation, publicLocation, sniffImage } from "./core";
 import { handleMcp } from "./mcp";
-import { type Env, PIX_EXPIRES_S, budgets, classify, generate, listPhotos, reclassify, onPixEvent, reject, take, tick, used, validImgSig, verifyAbacatepay } from "./ops";
+import { type Env, PIX_EXPIRES_S, budgets, classify, critique, generate, listPhotos, reclassify, onPixEvent, reject, take, tick, used, validImgSig, verifyAbacatepay } from "./ops";
 
 type C = Context<{ Bindings: Env }>;
 
@@ -173,7 +173,9 @@ app.use("/admin/*", async (c, next) => {
 });
 
 app.get("/admin/photos", async (c) => c.json({ photos: await listPhotos(c.env, { status: c.req.query("status"), limit: 200 }), ...(await budgets(c.env)) }));
-app.post("/admin/generate/:id", async (c) => c.json({ result: await generate(c.env, c.req.param("id")) }));
+// ?force=1 redoes an already generated photo (replaces its "after"); still one unit of DAILY_GEN_CAP.
+app.post("/admin/generate/:id", async (c) => c.json({ result: await generate(c.env, c.req.param("id"), c.req.query("force") === "1") }));
+app.post("/admin/critique/:id", async (c) => c.json({ result: await critique(c.env, c.req.param("id")) }));
 app.post("/admin/classify/:id", async (c) => {
   const result = await reclassify(c.env, c.req.param("id"));
   return c.json({ result, ...(await c.env.DB.prepare("SELECT status, error FROM photos WHERE id = ?").bind(c.req.param("id")).first()) });

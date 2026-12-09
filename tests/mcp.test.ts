@@ -104,7 +104,7 @@ test("list_submissions explains each photo and signs thumbnails; signed links op
   const a = photos.find((p: any) => p.id === "a");
   expect(a).toMatchObject({ rank: 7 * 2 + 8 + 5, raw: '{"wires": 1}', why: "elegível · rank 27 (beleza×2 + fios + caos)" });
   expect(photos.find((p: any) => p.id === "b").why).toBe("poucos fios (2/10, precisa ≥ 4)");
-  expect(today).toEqual({ gen: 0, upload: 0 });
+  expect(today).toEqual({ gen: 0, upload: 0, critique: 0 });
   expect(caps.gen).toBe(20);
   expect((await tool(env, "list_submissions", { status: "generated" })).photos.map((p: any) => p.id)).toEqual(["c"]);
 
@@ -154,4 +154,35 @@ test("credit: admin sets it (https only), gallery returns it", async () => {
   expect(await (await req({ credit: "Foto: X · CC BY 4.0", credit_url: url })).json()).toEqual({ ok: true });
   const g = (await (await worker.fetch(new Request("https://riosemfio.com/api/gallery"), env, ctx)).json()) as any;
   expect(g.photos[0]).toMatchObject({ id: "c", credit: "Foto: X · CC BY 4.0", credit_url: url });
+});
+
+test("generate force=1 redoes a generated photo through the cap; Jev critique flags it, its failure never fails the generation", async () => {
+  const img = "data:image/png;base64," + "A".repeat(40);
+  const IMAGES = { input: () => ({ transform: () => ({ output: async () => ({ response: () => new Response("jpg") }) }) }) };
+  const answers = { wires_remaining: { noul: 0.1 }, bare_poles_remaining: { noul: 0.9 }, same_place: { noul: 0.9 }, over_renovated: { noul: 0.1 }, quality: { score: 3 } };
+  let jevOk = true;
+  const calls: string[] = [];
+  globalThis.fetch = mock(async (u: string) => {
+    calls.push(String(u));
+    if (String(u).includes("decisions")) return jevOk ? Response.json({ model: "jev", answers }) : new Response("down", { status: 502 });
+    return Response.json({ choices: [{ message: { images: [{ image_url: { url: img } }] } }] });
+  }) as any;
+  const { env, DB } = setup({ OPENROUTER_API_KEY: "k", IMAGES, DAILY_CRITIQUE_CAP: "1" });
+  expect((await tool(env, "generate_now", { id: "c" })).result).toBe("missing"); // already generated, no force
+  const r = await tool(env, "generate_now", { id: "c", force: true });
+  expect(r.result).toBe("generated");
+  expect(r.photo).toMatchObject({ gen_prompt_version: 2, needs_review: 1, critique_score: 8 });
+  expect(JSON.parse(r.photo.critique).flags).toEqual(["bare_poles_remaining"]);
+  expect((await tool(env, "list_submissions", { needs_review: true })).photos.map((p: any) => p.id)).toEqual(["c"]);
+
+  // Critique cap spent: the next generation still succeeds, with no critique and no Jev call.
+  jevOk = false;
+  const n = calls.length;
+  const r2 = await tool(env, "generate_now", { id: "c", force: true });
+  expect(r2.result).toBe("generated");
+  expect(r2.photo).toMatchObject({ critique: null, needs_review: 0 });
+  expect(calls.length).toBe(n + 1); // image call only
+  DB.raw.run("DELETE FROM counters WHERE k LIKE 'critique:%'");
+  expect((await tool(env, "generate_now", { id: "c", force: true })).result).toBe("generated"); // Jev 502 → still generated
+  expect((DB.raw.query("SELECT n FROM counters WHERE k LIKE 'gen:%'").get() as any).n).toBe(3);
 });

@@ -1,5 +1,5 @@
 // Worker logic shared by the HTTP routes (src/index.ts) and the admin MCP (src/mcp.ts): budgets, AI calls, moderation.
-import { CAPTION_PROMPT, GENERATE_PROMPT, JUDGE_QUESTIONS, type JevAnswers, RANK_SQL, dayKey, eligible, findImage, fromJev } from "./core";
+import { CAPTION_PROMPT, CRITIQUE_QUESTIONS, GENERATE_PROMPT, JUDGE_QUESTIONS, PROMPT_VERSION, fromCritique, type JevAnswers, RANK_SQL, dayKey, eligible, findImage, fromJev } from "./core";
 
 export type Env = {
   DB: D1Database;
@@ -11,6 +11,7 @@ export type Env = {
   PIX_LIMIT: RateLimit;
   DAILY_GEN_CAP: string;
   DAILY_UPLOAD_CAP: string;
+  DAILY_CRITIQUE_CAP?: string; // Jev self-critique calls per day; default DAILY_GEN_CAP
   GEN_PER_CRON: string;
   JUDGE_MODEL: string; // Jev on OpenRouter's Decisions API
   CAPTION_MODEL: string; // Workers AI, Portuguese caption only
@@ -50,12 +51,12 @@ async function judgeImage(env: Env, obj: R2ObjectBody) {
   return `data:image/jpeg;base64,${b64(await out.response().arrayBuffer())}`;
 }
 
-async function judge(env: Env, url: string) {
+async function judge(env: Env, state: unknown[], questions: object = JUDGE_QUESTIONS) {
   if (!env.OPENROUTER_API_KEY) throw new Error("no OPENROUTER_API_KEY");
   const res = await fetch("https://openrouter.ai/api/alpha/decisions", {
     method: "POST",
     headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json", "HTTP-Referer": "https://riosemfio.com", "X-Title": "Rio sem Fio" },
-    body: JSON.stringify({ model: env.JUDGE_MODEL, state: ["A photo uploaded to Rio sem Fio:", { type: "image_url", image_url: { url } }], questions: JUDGE_QUESTIONS }),
+    body: JSON.stringify({ model: env.JUDGE_MODEL, state, questions }),
     signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`jev ${res.status}: ${(await res.text()).slice(0, 300)}`);
@@ -86,7 +87,7 @@ export async function classify(env: Env, id: string) {
     const obj = await env.PHOTOS.get(row.r2_key);
     if (!obj) throw new Error("original missing");
     const url = await judgeImage(env, obj);
-    const [jev, text] = await Promise.all([judge(env, url), caption(env, url)]);
+    const [jev, text] = await Promise.all([judge(env, ["A photo uploaded to Rio sem Fio:", { type: "image_url", image_url: { url } }]), caption(env, url)]);
     const raw = JSON.stringify({ model: jev.model, answers: jev.answers, cost: jev.usage?.cost }).slice(0, 8000);
     const s = fromJev(jev.answers!, text);
     // A reclassified photo already in the gallery stays there: only the scores change.
@@ -104,9 +105,10 @@ export async function classify(env: Env, id: string) {
 
 export type GenResult = "generated" | "failed" | "cap" | "nokey" | "missing";
 
-export async function generate(env: Env, id: string): Promise<GenResult> {
+/** force = redo an already generated photo (replaces its "after"). Same cap either way. */
+export async function generate(env: Env, id: string, force = false): Promise<GenResult> {
   if (!env.OPENROUTER_API_KEY) return "nokey";
-  const row = await env.DB.prepare("SELECT r2_key, mime FROM photos WHERE id = ? AND status IN ('classified','failed')")
+  const row = await env.DB.prepare(`SELECT r2_key, mime FROM photos WHERE id = ? AND status IN ('classified','failed'${force ? ",'generated'" : ""})`)
     .bind(id)
     .first<{ r2_key: string; mime: string }>();
   if (!row) return "missing";
@@ -143,13 +145,45 @@ export async function generate(env: Env, id: string): Promise<GenResult> {
     if (!img) throw new Error("openrouter returned no image");
     const key = `g/${id}`;
     await env.PHOTOS.put(key, Buffer.from(img.data, "base64"), { httpMetadata: { contentType: img.mime } });
-    await env.DB.prepare("UPDATE photos SET status = 'generated', generated_key = ?, generated_at = ?, error = NULL WHERE id = ?")
-      .bind(key, Date.now(), id)
+    await env.DB.prepare("UPDATE photos SET status = 'generated', generated_key = ?, generated_at = ?, gen_prompt_version = ?, critique = NULL, critique_score = NULL, needs_review = 0, error = NULL WHERE id = ?",
+    )
+      .bind(key, Date.now(), PROMPT_VERSION, id)
       .run();
+    await critique(env, id); // never throws: a failed critique doesn't fail the generation
     return "generated";
   } catch (e) {
     console.error("generate failed", id, String(e));
     await env.DB.prepare("UPDATE photos SET status = 'failed', error = ? WHERE id = ?").bind(`generate: ${String(e).slice(0, 300)}`, id).run();
+    return "failed";
+  }
+}
+
+export type CritiqueResult = "ok" | "flagged" | "failed" | "cap" | "missing";
+
+/**
+ * Jev compares the original with the generated image (typed questions). Flags set needs_review = 1: nothing is
+ * hidden or regenerated automatically. Bounded by DAILY_CRITIQUE_CAP (default DAILY_GEN_CAP). Never throws.
+ */
+export async function critique(env: Env, id: string): Promise<CritiqueResult> {
+  try {
+    const row = await env.DB.prepare("SELECT r2_key, generated_key FROM photos WHERE id = ? AND status = 'generated'").bind(id).first<{ r2_key: string; generated_key: string | null }>();
+    if (!row?.generated_key || !env.OPENROUTER_API_KEY) return "missing";
+    if (!(await take(env, "critique", Number(env.DAILY_CRITIQUE_CAP ?? env.DAILY_GEN_CAP)))) return "cap";
+    const [o, g] = await Promise.all([env.PHOTOS.get(row.r2_key), env.PHOTOS.get(row.generated_key)]);
+    if (!o || !g) throw new Error("image missing");
+    const [ou, gu] = await Promise.all([judgeImage(env, o), judgeImage(env, g)]);
+    const img = (url: string) => ({ type: "image_url", image_url: { url } });
+    const jev = await judge(
+      env,
+      ["Rio sem Fio edits a street photo to remove its exposed wires without changing the place. ORIGINAL photo:", img(ou), "EDITED photo:", img(gu)],
+      CRITIQUE_QUESTIONS,
+    );
+    const c = fromCritique(jev.answers!);
+    const raw = JSON.stringify({ ...c, prompt_version: PROMPT_VERSION, model: jev.model, answers: jev.answers, cost: jev.usage?.cost }).slice(0, 8000);
+    await env.DB.prepare("UPDATE photos SET critique = ?, critique_score = ?, needs_review = ? WHERE id = ?").bind(raw, c.score, +c.needs_review, id).run();
+    return c.needs_review ? "flagged" : "ok";
+  } catch (e) {
+    console.error("critique failed", id, String(e));
     return "failed";
   }
 }
@@ -186,13 +220,14 @@ export async function tick(env: Env) {
 // ---------- admin (routes + MCP share these) ----------
 
 export const STATUSES = ["queued", "classified", "generated", "rejected", "failed", "removed"] as const;
-const COLS = `id, status, is_test, is_rio, ok, score_wires, score_chaos, score_beauty, ${RANK_SQL} AS rank, caption, error, raw, created_at, generated_at`;
+const COLS = `id, status, is_test, is_rio, ok, score_wires, score_chaos, score_beauty, ${RANK_SQL} AS rank, caption, error, raw, created_at, generated_at, gen_prompt_version, critique_score, needs_review, critique`;
 
-export async function listPhotos(env: Env, f: { status?: string; is_test?: boolean; limit?: number; offset?: number } = {}) {
+export async function listPhotos(env: Env, f: { status?: string; is_test?: boolean; needs_review?: boolean; limit?: number; offset?: number } = {}) {
   const where: string[] = [];
   const args: unknown[] = [];
   if (f.status) where.push(`status = ?${args.push(f.status)}`);
   if (f.is_test !== undefined) where.push(`is_test = ?${args.push(+f.is_test)}`);
+  if (f.needs_review !== undefined) where.push(`needs_review = ?${args.push(+f.needs_review)}`);
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
   const rows = await env.DB.prepare(
     `SELECT ${COLS} FROM photos ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${Math.max(f.offset ?? 0, 0)}`,
@@ -206,8 +241,8 @@ export const getPhoto = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS}
 
 export async function budgets(env: Env) {
   return {
-    today: { gen: await used(env, "gen"), upload: await used(env, "upload") },
-    caps: { gen: Number(env.DAILY_GEN_CAP), upload: Number(env.DAILY_UPLOAD_CAP) },
+    today: { gen: await used(env, "gen"), upload: await used(env, "upload"), critique: await used(env, "critique") },
+    caps: { gen: Number(env.DAILY_GEN_CAP), upload: Number(env.DAILY_UPLOAD_CAP), critique: Number(env.DAILY_CRITIQUE_CAP ?? env.DAILY_GEN_CAP) },
     keys: { openrouter: !!env.OPENROUTER_API_KEY, abacatepay: !!env.ABACATEPAY_API_KEY },
   };
 }

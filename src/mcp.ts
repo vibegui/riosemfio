@@ -27,10 +27,11 @@ function server(env: Env, origin: string) {
     "list_submissions",
     {
       description:
-        "Uploaded photos, newest first: status, is_test, the vision scores (is_rio, ok, score_wires/chaos/beauty 0-10), rank (beauty×2 + wires + chaos), caption, error, raw model output, why (eligibility explained), a 1h thumbnail link; plus today's budgets.",
+        "Uploaded photos, newest first: status, is_test, the vision scores (is_rio, ok, score_wires/chaos/beauty 0-10), rank (beauty×2 + wires + chaos), caption, error, raw model output, gen_prompt_version, Jev's self-critique of the generation (critique JSON, critique_score 0-10, needs_review), why (eligibility explained), a 1h thumbnail link; plus today's budgets.",
       inputSchema: {
         status: z.enum(STATUSES).optional(),
         is_test: z.boolean().optional().describe("true = only test uploads, false = only real ones; omit for both"),
+        needs_review: z.boolean().optional().describe("true = only generations Jev's self-critique flagged"),
         limit: z.number().int().min(1).max(200).default(30),
         offset: z.number().int().min(0).default(0),
       },
@@ -89,10 +90,10 @@ function server(env: Env, origin: string) {
     "generate_now",
     {
       description:
-        "PAID: send a classified (or failed) photo to the image model now. Takes one unit of DAILY_GEN_CAP first, never given back; result generated | failed | cap | nokey | missing.",
-      inputSchema: id,
+        "PAID: send a classified (or failed) photo to the image model now; force = redo an already generated one (replaces its image). Takes one unit of DAILY_GEN_CAP first, never given back; result generated | failed | cap | nokey | missing. Jev then critiques the result (needs_review).",
+      inputSchema: { ...id, force: z.boolean().default(false) },
     },
-    async ({ id }) => after(id, { result: await generate(env, id) }),
+    async ({ id, force }) => after(id, { result: await generate(env, id, force) }),
   );
 
   s.registerTool(

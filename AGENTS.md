@@ -5,7 +5,7 @@ deco.chat room: e77e7d7478bb (`.deco-chat`).
 Rio sem Fio: people upload photos of Rio; Jev (`JUDGE_MODEL`, TypeSafe decision model on OpenRouter's `/api/alpha/decisions`)
 judges them (Rio? safe? wires, chaos, beauty; image resized to ≤1568 px by the Images binding), Workers AI writes the caption;
 an hourly cron sends the best-ranked ones to Nano Banana 3 via OpenRouter (`IMAGE_MODEL`), which returns the same photo
-without exposed wires ("Zurique Tropical"). Gallery shows before/after. Pix donations via AbacatePay: `/api/pix` records each charge in D1 `donations`
+without exposed wires. Gallery shows before/after. Pix donations via AbacatePay: `/api/pix` records each charge in D1 `donations`
 (pending); `POST /api/pix/webhook` (AbacatePay webhook v2, `transparent.completed`; secret via `X-Webhook-Secret` or
 `?webhookSecret=` + HMAC `X-Webhook-Signature`, fails closed) marks it paid once; the cron marks unpaid ones expired.
 Unknown charge ids (other projects on the same AbacatePay account) are ignored.
@@ -13,6 +13,11 @@ Unknown charge ids (other projects on the same AbacatePay account) are ignored.
 One Worker (Hono, `src/index.ts`), pure logic in `src/core.ts` (tested in `tests/`), static page in
 `public/` (vanilla JS, no build). D1 `riosemfio`, R2 `riosemfio-photos`, personal Cloudflare
 account (`account_id` in `wrangler.jsonc`).
+
+## Generation prompt
+Before changing `GENERATE_PROMPT` read `docs/generation-lessons.md`; append new lessons when a result is flagged
+(Jev's self-critique sets `needs_review`) and bump `PROMPT_VERSION`. Redo one: `POST /admin/generate/:id?force=1`
+(still one `gen` unit). Critique calls are capped by `DAILY_CRITIQUE_CAP` (default `DAILY_GEN_CAP`).
 
 ## Rules that keep it from going viral-broke
 - `DAILY_GEN_CAP` (default 20) is taken atomically in D1 **before** each paid OpenRouter image call and never
