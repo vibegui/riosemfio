@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { mcpAuthorized } from "./auth";
+import { IDENTITY_HEADER, mcpAuthorized } from "./auth";
 import { MAX_BYTES, dayKey, sniffImage } from "./core";
 import { handleMcp } from "./mcp";
 import { type Env, budgets, classify, generate, listPhotos, reclassify, reject, take, tick, used, validImgSig } from "./ops";
@@ -153,14 +153,14 @@ app.post("/admin/tick", async (c) => c.json(await tick(c.env)));
 
 // ---------- admin MCP (deco.chat identity in ADMIN_EMAILS, or ADMIN_TOKEN) ----------
 // deco.chat's web app calls /mcp from the browser: the preflight carries no credentials, so it is answered
-// before auth, and every answer (401 too) says the deco.chat origin may read it.
-const MCP_ORIGINS = ["https://chat.decocms.com", "https://vibebook.dev"];
+// before auth, and every answer (401/403 too) says the deco.chat origin may read it.
+const MCP_ORIGINS = ["https://chat.decocms.com"];
 const cors = (origin: string | undefined): Record<string, string> =>
   origin && MCP_ORIGINS.includes(origin)
     ? {
         "access-control-allow-origin": origin,
         "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-        "access-control-allow-headers": "content-type, accept, authorization, mcp-session-id, mcp-protocol-version, x-vibebook-identity, x-mcp-auth",
+        "access-control-allow-headers": "content-type, accept, authorization, mcp-session-id, mcp-protocol-version, x-deco-chat-identity, x-mcp-auth",
         "access-control-expose-headers": "mcp-session-id",
         "access-control-max-age": "600",
         vary: "origin",
@@ -169,7 +169,12 @@ const cors = (origin: string | undefined): Record<string, string> =>
 app.all("/mcp", async (c) => {
   const h = cors(c.req.header("origin"));
   if (c.req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
-  const res = (await mcpAuthorized(c.req.raw, c.env)) ? await handleMcp(c.req.raw, c.env) : c.json({ error: "unauthorized" }, 401);
+  // A rejected deco.chat identity is 403 (its spec): a 401 would send deco.chat looking for an OAuth login.
+  const res = (await mcpAuthorized(c.req.raw, c.env))
+    ? await handleMcp(c.req.raw, c.env)
+    : c.req.header(IDENTITY_HEADER)
+      ? c.json({ error: "deco.chat identity not allowed here" }, 403)
+      : c.json({ error: "unauthorized" }, 401);
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(h)) out.headers.set(k, v);
   return out;

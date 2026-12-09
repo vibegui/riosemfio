@@ -67,8 +67,10 @@ test("auth: deco.chat identity JWT for an ADMIN_EMAILS address only", async () =
     return `${body}.${Buffer.from(sig).toString("base64url")}`;
   };
   const { env } = setup();
-  expect((await post(env, { "x-vibebook-identity": await jwt("Gui@deco.cx") }, { method: "tools/list" })).status).toBe(200);
-  expect((await post(env, { "x-vibebook-identity": await jwt("eve@deco.cx") }, { method: "tools/list" })).status).toBe(401);
+  expect((await post(env, { "x-deco-chat-identity": await jwt("Gui@deco.cx") }, { method: "tools/list" })).status).toBe(200);
+  expect((await post(env, { "x-deco-chat-identity": await jwt("eve@deco.cx") }, { method: "tools/list" })).status).toBe(403);
+  // Regression: deco.chat renamed the header (vibebook purge); the old name is no longer read.
+  expect((await post(env, { "x-vibebook-identity": await jwt("Gui@deco.cx") }, { method: "tools/list" })).status).toBe(401);
 });
 
 test("CORS: deco.chat preflight gets 204 + headers, its 401 is readable; other origins get nothing", async () => {
@@ -76,7 +78,7 @@ test("CORS: deco.chat preflight gets 204 + headers, its 401 is readable; other o
   const pre = await worker.fetch(new Request(URL_, { method: "OPTIONS", headers: { origin: "https://chat.decocms.com", "access-control-request-method": "POST" } }), env, ctx);
   expect(pre.status).toBe(204);
   expect(pre.headers.get("access-control-allow-origin")).toBe("https://chat.decocms.com");
-  expect(pre.headers.get("access-control-allow-headers")).toContain("x-vibebook-identity");
+  expect(pre.headers.get("access-control-allow-headers")).toContain("x-deco-chat-identity");
   const denied = await post(env, { origin: "https://chat.decocms.com" }, { method: "tools/list" });
   expect(denied.status).toBe(401);
   expect(denied.headers.get("access-control-allow-origin")).toBe("https://chat.decocms.com");

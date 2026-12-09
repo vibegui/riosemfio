@@ -2,11 +2,11 @@
 import type { Env } from "./ops";
 
 /**
- * deco.chat (formerly vibebook) sends `X-Vibebook-Identity` on every call: an EdDSA JWT,
+ * deco.chat sends `X-Deco-Chat-Identity` on every call (spec: https://chat.decocms.com/mcp-identity.txt): an EdDSA JWT,
  * 5 min, iss = deco.chat, aud = the connection URL, email = who's calling. Keys at /.well-known/jwks.json.
  */
 const ISS = "https://chat.decocms.com";
-const ISSUERS = [ISS, "https://vibebook.dev"]; // old iss still valid
+export const IDENTITY_HEADER = "x-deco-chat-identity";
 const JWKS_TTL = 10 * 60_000;
 
 let jwks: { at: number; keys: Map<string, CryptoKey> } | null = null;
@@ -16,10 +16,7 @@ async function key(kid: string): Promise<CryptoKey | undefined> {
 	const age = jwks ? Date.now() - jwks.at : Infinity;
 	if (age > JWKS_TTL || (!jwks?.keys.has(kid) && age > 60_000)) {
 		const res = await fetch(`${ISS}/.well-known/jwks.json`);
-		if (!res.ok) {
-			console.warn(JSON.stringify({ mcp_identity: "jwks_fetch", status: res.status, kid }));
-			return jwks?.keys.get(kid);
-		}
+		if (!res.ok) return jwks?.keys.get(kid);
 		const { keys } = (await res.json()) as { keys: (JsonWebKey & { kid: string })[] };
 		const map = new Map<string, CryptoKey>();
 		for (const k of keys) {
@@ -38,7 +35,7 @@ const json = (s: string) => JSON.parse(new TextDecoder().decode(b64url(s)));
 
 /** The caller's email if the deco.chat JWT is valid for this URL, else null. */
 export async function decoChatEmail(req: Request, now = Date.now()): Promise<string | null> {
-	const jwt = req.headers.get("x-vibebook-identity");
+	const jwt = req.headers.get(IDENTITY_HEADER);
 	if (!jwt) return null;
 	const no = (reason: string, o: object = {}) => (console.warn(JSON.stringify({ mcp_identity: reason, ...o })), null);
 	try {
@@ -46,12 +43,11 @@ export async function decoChatEmail(req: Request, now = Date.now()): Promise<str
 		const head = json(h);
 		if (head.alg !== "EdDSA" || typeof head.kid !== "string") return no("bad_header", { alg: head.alg });
 		const k = await key(head.kid);
-		if (!k) return no("no_key", { kid: head.kid, known: [...(jwks?.keys.keys() ?? [])] });
-		if (!(await crypto.subtle.verify({ name: "Ed25519" }, k, b64url(s), new TextEncoder().encode(`${h}.${b}`)))) return no("bad_sig", { kid: head.kid });
+		if (!k || !(await crypto.subtle.verify({ name: "Ed25519" }, k, b64url(s), new TextEncoder().encode(`${h}.${b}`)))) return no("bad_sig", { kid: head.kid });
 		const p = json(b);
 		const url = new URL(req.url);
 		const aud = url.origin + url.pathname;
-		if (!ISSUERS.includes(p.iss)) return no("bad_iss", { iss: p.iss });
+		if (p.iss !== ISS) return no("bad_iss", { iss: p.iss });
 		if (!(p.aud === aud || (Array.isArray(p.aud) && p.aud.includes(aud)))) return no("bad_aud", { want: aud, got: p.aud });
 		if (typeof p.exp !== "number" || p.exp * 1000 < now) return no("expired", { exp: p.exp, now });
 		if (typeof p.email !== "string") return no("no_email");
@@ -66,7 +62,6 @@ export async function mcpAuthorized(req: Request, env: Env): Promise<boolean> {
 	if (email) {
 		const admins = (env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase());
 		if (admins.includes(email)) return true;
-		console.warn(JSON.stringify({ mcp_identity: "not_admin", email }));
 	}
 	// ADMIN_TOKEN via `Authorization: Bearer`, `x-mcp-auth`, or `?token=` for clients that only store a URL.
 	const expected = env.ADMIN_TOKEN;
