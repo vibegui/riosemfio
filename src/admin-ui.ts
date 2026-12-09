@@ -25,8 +25,8 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:999px;
 .budget{margin-left:auto;font-variant-numeric:tabular-nums}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
-.thumb{aspect-ratio:4/3;background:#06261c;display:grid;place-items:center;color:var(--dim);cursor:pointer;overflow:hidden}
-.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb{position:relative;aspect-ratio:4/3;background:#06261c;display:grid;place-items:center;color:var(--dim);cursor:pointer;overflow:hidden}
+.thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .body{padding:10px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .chip{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:999px;background:var(--line);color:var(--ink)}
