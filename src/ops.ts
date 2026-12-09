@@ -131,6 +131,9 @@ export async function generate(env: Env, id: string, force = false): Promise<Gen
       body: JSON.stringify({
         model: env.IMAGE_MODEL,
         modalities: ["image", "text"],
+        // Google AI Studio rejects some requests with "max_output_tokens is not supported" (400, no fallback on 400s);
+        // Vertex serves the same model without that. Prefer it; AI Studio stays as fallback for outages.
+        provider: { order: ["google-vertex"], allow_fallbacks: true },
         messages: [
           {
             role: "user",
