@@ -115,6 +115,8 @@ test("/api/photo exposes queue; /f and /img/s only for generated, non-test photo
   expect(html).toContain("Rua &#60;b&#62;&#38;&#60;/b&#62; &#34;fios&#34;");
   expect(html).not.toContain("<b>&</b>");
   expect(html).toContain("Manda a foto da sua rua");
+  DB.raw.run("UPDATE photos SET caption = 'Rua no centro.' WHERE id = 'g'");
+  expect(await (await get("/f/g")).text()).toContain('content="Rua no centro. Arrasta');
   // Share card can't be composed by this IMAGES stub: falls back to the "after" image.
   const s = await get("/img/s/g");
   expect(s.status).toBe(200);
