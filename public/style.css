@@ -225,11 +225,12 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .ba .pop svg { width: 100%; height: 100%; fill: var(--pink); stroke: #fff; stroke-width: 1.2; filter: drop-shadow(0 4px 12px rgba(0,0,0,.45)); }
 .ba .pop.show { animation: like-pop .8s ease-out; }
 @keyframes like-pop { 0% { opacity: 0; transform: scale(.3); } 20% { opacity: 1; transform: scale(1.15); } 35% { transform: scale(.95); } 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.1); } }
-.sort { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 0 18px; padding: 4px; border-radius: 999px;
+.sort { display: inline-grid; grid-template-columns: repeat(3, auto); max-width: 100%; gap: 4px; margin: 0 0 18px; padding: 4px; border-radius: 999px;
   border: 2px solid color-mix(in srgb, var(--ink) 25%, transparent); }
 .sort button { height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: none; color: var(--ink); font-weight: 800; }
 .sort button[aria-pressed="true"] { background: var(--lime); color: #0a3b2c; }
 .sort button:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+@media (max-width: 420px) { .sort { gap: 2px; } .sort button { padding: 0 11px; font-size: 14px; white-space: nowrap; } }
 .more:not([hidden]) { display: block; margin: 22px auto 0; }
 .more:disabled { opacity: .6; }
 .empty { color: var(--dim); font-weight: 600; }
