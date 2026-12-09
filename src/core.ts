@@ -34,6 +34,7 @@ const levels = (...l: string[]) => l;
 export const JUDGE_QUESTIONS = {
   is_rio: { type: "noul", instructions: "The photo is an outdoor urban scene plausibly in Rio de Janeiro, Brazil (streets, favelas, Centro, Zona Sul or Zona Norte, beaches with the city behind)." },
   safe: { type: "noul", instructions: "The photo is safe to publish: no nudity, violence, gore, minors in focus, a person's face as the main subject, or hate symbols." },
+  third_party: { type: "noul", instructions: "The image is not the uploader's own photo: a screenshot or capture of Google Street View, Google Maps or another map/imagery service (watermark like '© Google' or '© 20xx Google', street-name labels drawn on the road, navigation arrows or app UI), or a stock/news image with a watermark or channel logo." },
   has_wires: { type: "noul", instructions: "Exposed overhead electrical or telecom wires or cables are visible in the photo." },
   wires: { type: "score", instructions: "How much exposed overhead electrical or telecom wiring is visible?", criteria: levels("No exposed wires at all", "A few thin wires, barely noticeable", "Several wires clearly visible", "Many wires, a prominent part of the scene", "A dense tangled mess of wires dominating the sky") },
   chaos: { type: "score", instructions: "How visually cluttered is the scene (signs, wires, improvised structures, trash)?", criteria: levels("Clean and orderly", "Slightly cluttered", "Moderately cluttered", "Very cluttered", "Extreme visual chaos") },
@@ -44,13 +45,13 @@ export type JevAnswers = Record<string, { noul?: number | null; score?: number |
 /** Jev score (0..levels-1) → the 0-10 integer the DB columns keep. */
 const to10 = (q: "wires" | "chaos" | "beauty", a: JevAnswers) =>
   Math.max(0, Math.min(10, Math.round(((a[q]?.score ?? 0) / (JUDGE_QUESTIONS[q].criteria.length - 1)) * 10)));
-const yes = (q: "is_rio" | "safe" | "has_wires", a: JevAnswers) => (a[q]?.noul ?? 0) >= YES;
+const yes = (q: "is_rio" | "safe" | "has_wires" | "third_party", a: JevAnswers) => (a[q]?.noul ?? 0) >= YES;
 
 /** Map Jev's answers to Scores. Missing answers count as "no" / 0. No wires per has_wires = wires 0. */
 export function fromJev(a: JevAnswers, caption = ""): Scores {
   return {
     is_rio: yes("is_rio", a),
-    ok: yes("safe", a),
+    ok: yes("safe", a) && !yes("third_party", a), // Street View / watermarked captures are not publishable
     wires: yes("has_wires", a) ? to10("wires", a) : 0,
     chaos: to10("chaos", a),
     beauty: to10("beauty", a),
