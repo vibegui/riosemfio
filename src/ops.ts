@@ -9,6 +9,7 @@ export type Env = {
   ASSETS: Fetcher;
   UPLOAD_LIMIT: RateLimit;
   PIX_LIMIT: RateLimit;
+  LIKE_LIMIT: RateLimit;
   DAILY_GEN_CAP: string;
   DAILY_UPLOAD_CAP: string;
   DAILY_CRITIQUE_CAP?: string; // Jev self-critique calls per day; default DAILY_GEN_CAP

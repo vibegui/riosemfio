@@ -2,12 +2,95 @@
 const $ = (s, el = document) => el.querySelector(s);
 
 // ---------- gallery ----------
-async function loadGallery(options) {
-  const r = await fetch("/api/gallery", options).then((r) => r.json()).catch(() => null);
-  if (!r) return;
-  $("#empty").hidden = r.photos.length > 0;
-  $("#gallery").replaceChildren(...r.photos.map(card));
+const moreBtn = $("#more");
+const gallery = { sort: "recent", next: null, seq: 0, busy: false };
+
+/** First page of the current sort (more = false) or the next page. Button-driven only: no auto-paging loop. */
+async function loadGallery(options, more = false) {
+  if (more && (gallery.busy || !gallery.next)) return;
+  const seq = ++gallery.seq;
+  gallery.busy = moreBtn.disabled = true;
+  const qs = new URLSearchParams({ sort: gallery.sort, limit: "12" });
+  if (more) qs.set("cursor", gallery.next);
+  const r = await fetch(`/api/gallery?${qs}`, options).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (seq !== gallery.seq) return; // sort changed meanwhile
+  gallery.busy = moreBtn.disabled = false;
+  if (!r) {
+    if (more) moreBtn.textContent = "Não carregou. Tenta de novo";
+    return;
+  }
+  gallery.next = r.next;
+  const cards = r.photos.map((p) => card(p));
+  if (more) $("#gallery").append(...cards);
+  else {
+    $("#empty").hidden = r.photos.length > 0;
+    $("#gallery").replaceChildren(...cards);
+  }
+  moreBtn.hidden = !r.next;
+  moreBtn.textContent = "Ver mais fotos";
 }
+moreBtn.addEventListener("click", () => loadGallery(undefined, true));
+document.querySelectorAll(".sort button").forEach((b) =>
+  b.addEventListener("click", () => {
+    if (gallery.sort === b.dataset.sort) return;
+    gallery.sort = b.dataset.sort;
+    document.querySelectorAll(".sort button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    loadGallery();
+  }),
+);
+
+// ---------- likes: liked set on this device, one vote per device on the server ----------
+const store = (k, v) => {
+  try {
+    if (v === undefined) return localStorage.getItem(k);
+    localStorage.setItem(k, v);
+  } catch {}
+};
+const liked = new Set((() => {
+  try { return JSON.parse(store("riosemfio:liked")) || []; } catch { return []; }
+})());
+let clientId = store("riosemfio:client");
+if (!clientId) store("riosemfio:client", (clientId = crypto.randomUUID()));
+
+function showLike(fig, p) {
+  const on = liked.has(p.id);
+  const n = Math.max(p.like_count || 0, +on); // a cached gallery may not count our own like yet
+  const btn = $(".like", fig);
+  btn.setAttribute("aria-pressed", String(on));
+  btn.setAttribute("aria-label", `${on ? "Curtida" : "Curtir"} (${n} ${n === 1 ? "curtida" : "curtidas"})`);
+  $(".n", btn).textContent = n || "";
+}
+
+/** Optimistic: flip now, roll back if the server says no. One request in flight per card. */
+async function setLike(fig, p, on) {
+  if (fig.liking || liked.has(p.id) === on) return;
+  fig.liking = true;
+  const prev = p.like_count || 0;
+  const apply = (v, n) => {
+    v ? liked.add(p.id) : liked.delete(p.id);
+    p.like_count = n;
+    store("riosemfio:liked", JSON.stringify([...liked].slice(-500)));
+    showLike(fig, p);
+  };
+  apply(on, Math.max(0, prev + (on ? 1 : -1)));
+  const r = await fetch(`/api/like/${encodeURIComponent(p.id)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ client_id: clientId, liked: on }),
+  }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  fig.liking = false;
+  if (r) apply(on, r.count);
+  else apply(!on, prev);
+}
+
+function popHeart(fig) {
+  const pop = $(".pop", fig);
+  pop.classList.remove("show");
+  void pop.offsetWidth; // restart the animation
+  pop.classList.add("show");
+}
+
+const HEART = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.8 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>`;
 
 function card(p, { eager = false } = {}) {
   const fig = document.createElement("figure");
@@ -18,11 +101,13 @@ function card(p, { eager = false } = {}) {
       <img class="after" loading="lazy" alt="Depois: a mesma foto sem fios">
       <span class="bar"></span><span class="knob" aria-hidden="true"></span>
       <span class="lbl l1">antes</span><span class="lbl l2">depois</span>
+      <span class="pop" aria-hidden="true">${HEART}</span>
     </div>
     <div class="seg" role="group" aria-label="Ver foto">
       <button type="button" data-x="100">Antes</button><button type="button" data-x="0">Depois</button>
     </div>
-    <figcaption><span class="cap"></span><span class="tags"></span></figcaption>`;
+    <figcaption><span class="cap"></span><span class="tags"></span>
+      <button type="button" class="like" aria-pressed="false">${HEART}<span class="n"></span></button></figcaption>`;
   const id = encodeURIComponent(p.id);
   for (const [selector, version] of [[".before", "o"], [".after", "g"]]) {
     const img = $(selector, fig);
@@ -33,7 +118,10 @@ function card(p, { eager = false } = {}) {
   if (p.score_wires != null) $(".tags", fig).textContent = `fio ${p.score_wires}/10`;
   const credit = photoCredit(p);
   if (credit) fig.append(credit);
-  compare(fig);
+  showLike(fig, p);
+  $(".like", fig).addEventListener("click", () => setLike(fig, p, !liked.has(p.id)));
+  // Double tap / double click = like (never unlike), like Instagram.
+  compare(fig, () => (popHeart(fig), setLike(fig, p, true)));
   return fig;
 }
 
@@ -46,8 +134,10 @@ function photoCredit(photo) {
   return link;
 }
 
-/** Before/after: drag the divider, tap the photo or the Antes/Depois buttons to flip. x = % of "antes" showing. */
-function compare(fig) {
+/** Before/after: drag the divider, tap the photo or the Antes/Depois buttons to flip. x = % of "antes" showing.
+ *  With onDouble, a single tap waits DOUBLE_MS to see whether a second tap makes it a double tap. */
+const DOUBLE_MS = 280;
+function compare(fig, onDouble) {
   const ba = $(".ba", fig);
   const btns = fig.querySelectorAll(".seg button");
   let x = 50;
@@ -65,7 +155,7 @@ function compare(fig) {
   btns.forEach((b) => b.addEventListener("click", () => set(Number(b.dataset.x), true)));
 
   // Tap = flip, horizontal drag = slide. touch-action: pan-y keeps vertical scroll native.
-  let start = null, dragging = false;
+  let start = null, dragging = false, lastTap = 0, tapTimer;
   const at = (e) => ((e.clientX - ba.getBoundingClientRect().left) / ba.clientWidth) * 100;
   ba.addEventListener("pointerdown", (e) => {
     if (e.button) return;
@@ -79,7 +169,11 @@ function compare(fig) {
     set(at(e));
   });
   const end = (e) => {
-    if (start !== null && !dragging && e.type === "pointerup") flip();
+    if (start !== null && !dragging && e.type === "pointerup") {
+      if (!onDouble) flip();
+      else if (e.timeStamp - lastTap < DOUBLE_MS) (clearTimeout(tapTimer), (lastTap = 0), onDouble());
+      else (lastTap = e.timeStamp), (tapTimer = setTimeout(flip, DOUBLE_MS));
+    }
     start = null;
     dragging = false;
     ba.classList.remove("drag");

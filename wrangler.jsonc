@@ -27,7 +27,8 @@
   "images": { "binding": "IMAGES" }, // resizes originals to Jev's 1568 px limit
   "ratelimits": [
     { "name": "UPLOAD_LIMIT", "namespace_id": "4101", "simple": { "limit": 5, "period": 60 } },
-    { "name": "PIX_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }
+    { "name": "PIX_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } },
+    { "name": "LIKE_LIMIT", "namespace_id": "4103", "simple": { "limit": 30, "period": 60 } }
   ],
   "triggers": { "crons": ["17 * * * *"] },
   "observability": { "enabled": true }

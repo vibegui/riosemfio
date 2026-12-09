@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { IDENTITY_HEADER, mcpAuthorized } from "./auth";
-import { MAX_BYTES, dayKey, parsePhotoLocation, publicLocation, sniffImage } from "./core";
+import { CLIENT_ID, MAX_BYTES, dayKey, galleryCursor, galleryQuery, parsePhotoLocation, publicLocation, sniffImage } from "./core";
 import { handleMcp } from "./mcp";
 import { type Env, PIX_EXPIRES_S, budgets, classify, critique, generate, listPhotos, reclassify, onPixEvent, reject, take, tick, used, validImgSig, verifyAbacatepay } from "./ops";
 
@@ -83,13 +83,39 @@ app.get("/api/photo/:id", async (c) => {
 });
 
 app.get("/api/gallery", async (c) => {
-  const rows = await c.env.DB.prepare(
-    `SELECT id, caption, score_wires, score_chaos, score_beauty, credit, credit_url FROM photos
-     WHERE status = 'generated' AND is_test = 0 ORDER BY generated_at DESC LIMIT 60`,
-  ).all();
+  const q = galleryQuery(c.req.query("sort"), c.req.query("cursor"), c.req.query("limit"));
+  const rows = (await c.env.DB.prepare(q.sql).bind(...q.args).all<{ id: string; like_count: number; generated_at: number }>()).results;
+  const photos = rows.slice(0, q.limit);
+  const next = rows.length > q.limit ? galleryCursor(photos[photos.length - 1]) : null;
   const today = await used(c.env, "gen");
   c.header("cache-control", "public, max-age=60");
-  return c.json({ photos: rows.results, today, cap: Number(c.env.DAILY_GEN_CAP) });
+  return c.json({ photos, next, today, cap: Number(c.env.DAILY_GEN_CAP) });
+});
+
+// One like per device (client_id from localStorage). Idempotent: liked=true inserts-or-ignores, false deletes.
+app.post("/api/like/:id", async (c) => {
+  if (!sameOrigin(c)) return c.json({ error: "origem inválida" }, 403);
+  const { success } = await c.env.LIKE_LIMIT.limit({ key: ip(c) });
+  if (!success) return c.json({ error: "calma! tente de novo em um minuto" }, 429);
+  const b = await c.req.json<{ client_id?: unknown; liked?: unknown }>().catch(() => ({}) as { client_id?: unknown; liked?: unknown });
+  if (typeof b.client_id !== "string" || !CLIENT_ID.test(b.client_id) || typeof b.liked !== "boolean") {
+    return c.json({ error: "pedido inválido" }, 400);
+  }
+  const id = c.req.param("id");
+  const photo = await c.env.DB.prepare("SELECT like_count FROM photos WHERE id = ? AND status = 'generated' AND is_test = 0")
+    .bind(id)
+    .first<{ like_count: number }>();
+  if (!photo) return c.json({ error: "não achei" }, 404);
+  // Test traffic is validated end to end but never changes a real photo's count.
+  if (c.req.header("x-riosemfio-test") === "1") return c.json({ liked: b.liked, count: photo.like_count, test: true });
+  const client = b.client_id.toLowerCase();
+  const [, r] = await c.env.DB.batch([
+    b.liked
+      ? c.env.DB.prepare("INSERT OR IGNORE INTO likes (photo_id, client_id, created_at) VALUES (?, ?, ?)").bind(id, client, Date.now())
+      : c.env.DB.prepare("DELETE FROM likes WHERE photo_id = ? AND client_id = ?").bind(id, client),
+    c.env.DB.prepare("UPDATE photos SET like_count = (SELECT COUNT(*) FROM likes WHERE photo_id = ?1) WHERE id = ?1 RETURNING like_count").bind(id),
+  ]);
+  return c.json({ liked: b.liked, count: (r.results[0] as { like_count: number }).like_count });
 });
 
 app.get("/api/map", async (c) => {

@@ -15,11 +15,13 @@ export function fakeD1() {
       bind: (...a: any[]) => ((args = a), stmt),
       run: async () => ({ meta: { changes: db.prepare(sql).run(...args).changes } }),
       all: async () => ({ results: db.prepare(sql).all(...args) }),
+      allSync: () => db.prepare(sql).all(...args),
       first: async () => db.prepare(sql).get(...args) ?? null,
     };
     return stmt;
   };
-  return { prepare, raw: db } as any;
+  const batch = async (stmts: any[]) => db.transaction(() => stmts.map((s) => ({ results: s.allSync() })))();
+  return { prepare, batch, raw: db } as any;
 }
 
 /** Just enough of R2 over a Map. */

@@ -114,9 +114,13 @@
   <div class="page-content">
   <section id="galeria" class="gallery-wrap">
     <h2>Antes &amp; depois</h2>
-    <p class="sub">Arrasta pra ver o fio sumir.</p>
+    <p class="sub">Arrasta pra ver o fio sumir. Toque duas vezes na foto pra curtir.</p>
+    <div class="sort" role="group" aria-label="Ordenar fotos">
+      <button type="button" data-sort="recent" aria-pressed="true">Mais recentes</button><button type="button" data-sort="likes" aria-pressed="false">Mais curtidas</button>
+    </div>
     <div id="gallery" class="gallery"></div>
     <p id="empty" class="empty" hidden>Ainda nenhuma foto gerada. A primeira pode ser a tua.</p>
+    <button type="button" id="more" class="pill lime more" hidden>Ver mais fotos</button>
   </section>
 
   <section id="mapa-das-fotos" class="gallery-wrap" aria-labelledby="gallery-map-title">
