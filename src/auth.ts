@@ -16,7 +16,10 @@ async function key(kid: string): Promise<CryptoKey | undefined> {
 	const age = jwks ? Date.now() - jwks.at : Infinity;
 	if (age > JWKS_TTL || (!jwks?.keys.has(kid) && age > 60_000)) {
 		const res = await fetch(`${ISS}/.well-known/jwks.json`);
-		if (!res.ok) return jwks?.keys.get(kid);
+		if (!res.ok) {
+			console.warn(JSON.stringify({ mcp_identity: "jwks_fetch", status: res.status, kid }));
+			return jwks?.keys.get(kid);
+		}
 		const { keys } = (await res.json()) as { keys: (JsonWebKey & { kid: string })[] };
 		const map = new Map<string, CryptoKey>();
 		for (const k of keys) {
@@ -37,21 +40,24 @@ const json = (s: string) => JSON.parse(new TextDecoder().decode(b64url(s)));
 export async function decoChatEmail(req: Request, now = Date.now()): Promise<string | null> {
 	const jwt = req.headers.get("x-vibebook-identity");
 	if (!jwt) return null;
+	const no = (reason: string, o: object = {}) => (console.warn(JSON.stringify({ mcp_identity: reason, ...o })), null);
 	try {
 		const [h, b, s] = jwt.split(".");
 		const head = json(h);
-		if (head.alg !== "EdDSA" || typeof head.kid !== "string") return null;
+		if (head.alg !== "EdDSA" || typeof head.kid !== "string") return no("bad_header", { alg: head.alg });
 		const k = await key(head.kid);
-		if (!k || !(await crypto.subtle.verify({ name: "Ed25519" }, k, b64url(s), new TextEncoder().encode(`${h}.${b}`)))) return null;
+		if (!k) return no("no_key", { kid: head.kid, known: [...(jwks?.keys.keys() ?? [])] });
+		if (!(await crypto.subtle.verify({ name: "Ed25519" }, k, b64url(s), new TextEncoder().encode(`${h}.${b}`)))) return no("bad_sig", { kid: head.kid });
 		const p = json(b);
 		const url = new URL(req.url);
 		const aud = url.origin + url.pathname;
-		if (!ISSUERS.includes(p.iss)) return null;
-		if (!(p.aud === aud || (Array.isArray(p.aud) && p.aud.includes(aud)))) return null;
-		if (typeof p.exp !== "number" || p.exp * 1000 < now) return null;
-		return typeof p.email === "string" ? p.email.toLowerCase() : null;
-	} catch {
-		return null;
+		if (!ISSUERS.includes(p.iss)) return no("bad_iss", { iss: p.iss });
+		if (!(p.aud === aud || (Array.isArray(p.aud) && p.aud.includes(aud)))) return no("bad_aud", { want: aud, got: p.aud });
+		if (typeof p.exp !== "number" || p.exp * 1000 < now) return no("expired", { exp: p.exp, now });
+		if (typeof p.email !== "string") return no("no_email");
+		return p.email.toLowerCase();
+	} catch (e) {
+		return no("error", { error: String(e) });
 	}
 }
 
@@ -60,6 +66,7 @@ export async function mcpAuthorized(req: Request, env: Env): Promise<boolean> {
 	if (email) {
 		const admins = (env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase());
 		if (admins.includes(email)) return true;
+		console.warn(JSON.stringify({ mcp_identity: "not_admin", email }));
 	}
 	// ADMIN_TOKEN via `Authorization: Bearer`, `x-mcp-auth`, or `?token=` for clients that only store a URL.
 	const expected = env.ADMIN_TOKEN;
