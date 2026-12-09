@@ -170,7 +170,13 @@ function compare(fig, onDouble, onSwitch) {
     ba.setAttribute("aria-valuetext", x === 100 ? "antes" : x === 0 ? "depois" : `${100 - x}% depois`);
     btns.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.x) === x)));
   };
-  const flip = () => set(x === 0 ? 100 : 0, true);
+  // "depois" starts fully clipped, so browsers put off fetching/decoding it until it shows: the reveal animated
+  // over a blank. Decode it as soon as "antes" is in, and never start the reveal before it is ready.
+  const before = $(".before", fig), after = $(".after", fig);
+  let afterReady = null;
+  const ready = () => (afterReady ??= ((after.loading = "eager"), after.decode().catch(() => {})));
+  if (before.complete) ready(); else before.addEventListener("load", ready, { once: true });
+  const flip = () => (x === 0 ? Promise.resolve(set(100, true)) : ready().then(() => set(0, true)));
   set(100);
   let shown = "antes"; // side last counted; the first reveal of "depois" counts
   const commit = () => {
@@ -178,7 +184,7 @@ function compare(fig, onDouble, onSwitch) {
     if (side && side !== shown) (shown = side), onSwitch?.();
   };
 
-  btns.forEach((b) => b.addEventListener("click", () => (set(Number(b.dataset.x), true), commit())));
+  btns.forEach((b) => b.addEventListener("click", () => (b.dataset.x === "0" ? ready() : Promise.resolve()).then(() => (set(Number(b.dataset.x), true), commit()))));
 
   // Tap = flip, double tap = like, horizontal drag = slide. touch-action: pan-y keeps vertical scroll native.
   let start = null, dragging = false, dragFrom = 100, tapTimer = 0, second = false;
@@ -198,8 +204,8 @@ function compare(fig, onDouble, onSwitch) {
   const end = (e) => {
     if (start !== null && !dragging && e.type === "pointerup") {
       if (second) (second = false), onDouble?.();
-      else if (!onDouble) flip(), commit();
-      else tapTimer = setTimeout(() => ((tapTimer = 0), flip(), commit()), DOUBLE_MS);
+      else if (!onDouble) flip().then(commit);
+      else tapTimer = setTimeout(() => ((tapTimer = 0), flip().then(commit)), DOUBLE_MS);
     }
     if (dragging && Math.abs(x - dragFrom) >= 10) commit(); // tiny drags never count
     start = null;
