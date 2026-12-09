@@ -154,9 +154,10 @@ function photoCredit(photo) {
 }
 
 /** Before/after: drag the divider or use the Antes/Depois buttons. x = % of "antes" showing.
- *  Two taps within DOUBLE_MS = like. A single tap does nothing, so the view never jumps.
+ *  Tap = flip. Double tap = like, without flipping: a tap waits DOUBLE_MS after lifting the finger for a second
+ *  touch, and the second touch cancels the flip on pointerdown (gaps in a real double tap are ~100–150 ms).
  *  onSwitch fires when the side mostly showing (antes > 50 > depois) changes: button, keyboard, or a drag of ≥ 10%. */
-const DOUBLE_MS = 280;
+const DOUBLE_MS = 200;
 function compare(fig, onDouble, onSwitch) {
   const ba = $(".ba", fig);
   const btns = fig.querySelectorAll(".seg button");
@@ -179,25 +180,26 @@ function compare(fig, onDouble, onSwitch) {
 
   btns.forEach((b) => b.addEventListener("click", () => (set(Number(b.dataset.x), true), commit())));
 
-  // Horizontal drag = slide; double tap = like. touch-action: pan-y keeps vertical scroll native.
-  let start = null, dragging = false, lastTap = 0, dragFrom = 50;
+  // Tap = flip, double tap = like, horizontal drag = slide. touch-action: pan-y keeps vertical scroll native.
+  let start = null, dragging = false, dragFrom = 50, tapTimer = 0, second = false;
   const at = (e) => ((e.clientX - ba.getBoundingClientRect().left) / ba.clientWidth) * 100;
   ba.addEventListener("pointerdown", (e) => {
     if (e.button) return;
     start = e.clientX;
     dragging = false;
+    if (tapTimer) (clearTimeout(tapTimer), (tapTimer = 0), (second = true)); // second touch: no flip
   });
   ba.addEventListener("pointermove", (e) => {
     if (start === null) return;
     if (!dragging && Math.abs(e.clientX - start) < 6) return;
-    if (!dragging) (dragging = true), (dragFrom = x), ba.setPointerCapture(e.pointerId), ba.classList.add("drag");
+    if (!dragging) (dragging = true), (second = false), (dragFrom = x), ba.setPointerCapture(e.pointerId), ba.classList.add("drag");
     set(at(e));
   });
   const end = (e) => {
     if (start !== null && !dragging && e.type === "pointerup") {
-      // A tap never changes the view (that's what drag and the Antes/Depois buttons are for), so a double tap only likes.
-      if (onDouble && e.timeStamp - lastTap < DOUBLE_MS) (lastTap = 0), onDouble();
-      else lastTap = e.timeStamp;
+      if (second) (second = false), onDouble?.();
+      else if (!onDouble) flip(), commit();
+      else tapTimer = setTimeout(() => ((tapTimer = 0), flip(), commit()), DOUBLE_MS);
     }
     if (dragging && Math.abs(x - dragFrom) >= 10) commit(); // tiny drags never count
     start = null;
