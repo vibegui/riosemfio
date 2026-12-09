@@ -171,7 +171,7 @@ test("generate force=1 redoes a generated photo through the cap; Jev critique fl
   expect((await tool(env, "generate_now", { id: "c" })).result).toBe("missing"); // already generated, no force
   const r = await tool(env, "generate_now", { id: "c", force: true });
   expect(r.result).toBe("generated");
-  expect(r.photo).toMatchObject({ gen_prompt_version: 2, needs_review: 1, critique_score: 8 });
+  expect(r.photo).toMatchObject({ gen_prompt_version: 3, needs_review: 1, critique_score: 8 });
   expect(JSON.parse(r.photo.critique).flags).toEqual(["bare_poles_remaining"]);
   expect((await tool(env, "list_submissions", { needs_review: true })).photos.map((p: any) => p.id)).toEqual(["c"]);
 

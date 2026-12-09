@@ -37,17 +37,18 @@ test("findImage reads the OpenRouter image data URL", () => {
 });
 
 test("prompt v2: versioned, encodes the lessons, no Zurique", () => {
-  expect(PROMPT_VERSION).toBe(2);
+  expect(PROMPT_VERSION).toBe(3);
   expect(GENERATE_PROMPT).not.toMatch(/zuri/i);
-  for (const rule of [/bare poles/, /tram \(bonde\)/, /street lamps/, /graffiti/, /no new medians/]) expect(GENERATE_PROMPT).toMatch(rule);
+  for (const rule of [/bare poles/, /bonde/, /contact wire/, /street lamps/, /graffiti/, /no new medians/]) expect(GENERATE_PROMPT).toMatch(rule);
 });
 
 test("fromCritique flags leftovers, a changed place, over-renovation and low scores; missing answers flag", () => {
   const good = { wires_remaining: { noul: 0.1 }, bare_poles_remaining: { noul: 0.2 }, same_place: { noul: 0.95 }, over_renovated: { noul: 0.1 }, quality: { score: 3.2 } };
   expect(fromCritique(good)).toEqual({ wires_remaining: false, bare_poles_remaining: false, same_place: true, over_renovated: false, score: 8, flags: [], needs_review: false });
   expect(fromCritique({ ...good, bare_poles_remaining: { noul: 0.8 } }).flags).toEqual(["bare_poles_remaining"]);
-  expect(fromCritique({ ...good, same_place: { noul: 0.3 }, over_renovated: { noul: 0.9 } }).flags).toEqual(["not_same_place", "over_renovated"]);
+  expect(fromCritique({ ...good, same_place: { noul: 0.3 }, over_renovated: { noul: 0.9 } }).flags).toEqual(["not_same_place"]); // over_renovated: stored, never flags
+  expect(fromCritique({ ...good, over_renovated: { noul: 0.99 } })).toMatchObject({ over_renovated: true, needs_review: false });
   expect(fromCritique({ ...good, quality: { score: 1.5 } }).flags).toEqual(["low_score"]); // 3.75 → 4 < 5
   expect(fromCritique({ ...good, quality: { score: 2 } }).needs_review).toBe(false); // 5 is enough
-  expect(fromCritique({}).flags).toEqual(["wires_remaining", "bare_poles_remaining", "not_same_place", "over_renovated", "low_score"]);
+  expect(fromCritique({}).flags).toEqual(["wires_remaining", "bare_poles_remaining", "not_same_place", "low_score"]);
 });

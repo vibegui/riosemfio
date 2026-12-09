@@ -90,12 +90,12 @@ export const CAPTION_PROMPT = "Write one short caption in Brazilian Portuguese (
 
 /** Bump when GENERATE_PROMPT changes; stored per generation (gen_prompt_version) so results stay comparable.
  * Read docs/generation-lessons.md before changing the prompt. */
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
 export const GENERATE_PROMPT = `Edit this exact photo of Rio de Janeiro and change as little as possible: same camera angle, framing, light, weather, people, vehicles, buildings and landmarks.
 Remove every exposed overhead electrical and telecom cable, tangled wire and improvised connection, as if all wiring were buried underground.
 Utility poles that only carried those cables go too. Where a pole also held a street light, leave a simple period cast-iron lamppost instead. Never leave bare poles or cut cable ends.
-Keep everything that is not utility wiring: tram (bonde) rails and their overhead contact wire, existing street lamps, traffic lights and signs.
+Keep everything that is not utility wiring: tram (bonde) rails, existing street lamps, traffic lights and signs. On a bonde street, keep the single overhead contact wire running above the rails and the thin span wires and poles that hold it up: it is the tram, not clutter.
 Do not renovate or redesign anything. Keep facades exactly as they are, with exposed brick, peeling paint, stains, graffiti and murals. Keep storefronts, shop signs and names. Keep the street layout, sidewalks, curbs and lane markings: no new medians, lanes, benches or planted strips.
 At most one or two small, credible touches (a street tree in an existing tree pit, a trash bin), and only if they do not change the look of the place.
 It must still clearly be the same Rio street: tropical, colorful, alive. Photorealistic, same resolution and aspect ratio as the input.`;
@@ -112,7 +112,10 @@ export const CRITIQUE_MIN = 5; // quality 0-10 below this flags the generation f
 
 export type Critique = { wires_remaining: boolean; bare_poles_remaining: boolean; same_place: boolean; over_renovated: boolean; score: number; flags: string[]; needs_review: boolean };
 
-/** Map Jev's critique answers. Missing answers are the cautious side: they flag. */
+/**
+ * Map Jev's critique answers. Missing answers are the cautious side: they flag. over_renovated is kept but does not
+ * flag: Jev said yes (0.78-0.96) on all 15 generations of 2026-12-09, good ones included (docs/generation-lessons.md).
+ */
 export function fromCritique(a: JevAnswers): Critique {
   const p = (q: keyof typeof CRITIQUE_QUESTIONS) => a[q]?.noul;
   const c = {
@@ -126,7 +129,6 @@ export function fromCritique(a: JevAnswers): Critique {
     c.wires_remaining && "wires_remaining",
     c.bare_poles_remaining && "bare_poles_remaining",
     !c.same_place && "not_same_place",
-    c.over_renovated && "over_renovated",
     c.score < CRITIQUE_MIN && "low_score",
   ].filter((f): f is string => !!f);
   return { ...c, flags, needs_review: flags.length > 0 };
