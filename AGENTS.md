@@ -27,6 +27,9 @@ Copy: pt-BR carioca, 'você' (never 'tu'), positive/aspirational, no 'Zurique'.
 - `DAILY_UPLOAD_CAP` bounds judge (Jev) calls; uploads are also rate-limited per IP and Origin-checked.
 - Failed classify/generate is marked `failed` and never retried automatically (no retry storms).
 - Images are served only when `status = 'generated'` and not test. Originals stay private otherwise.
+- OpenRouter key (hash bfc18e3f…, limit US$100, no reset): the cron reads `GET /api/v1/key` once per tick (`checkSpend`, no retries),
+  stores usage/limit in `counters` (`or:*`), shows it in admin analytics, and mails `ALERT_EMAIL` once at 80% and 95%
+  (`send_email` binding, from alertas@riosemfio.com; raising the limit re-arms the alerts).
 - Test uploads: header `x-riosemfio-test: 1` sets `is_test = 1`, excluded from gallery and cron.
 
 ## Shipping (standing approval from Gui)

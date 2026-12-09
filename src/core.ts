@@ -198,3 +198,12 @@ export function parseSwitches(raw: unknown): [string, number][] | null {
   }
   return out;
 }
+
+/** OpenRouter key spend alerts, % of the key's limit. */
+export const SPEND_ALERTS = [80, 95];
+/** Highest threshold the spend has crossed (0 = none). Alert when it rises above the stored level; a raised limit lowers it, so the next crossing alerts again. */
+export function spendLevel(usage: number, limit: number | null, thresholds = SPEND_ALERTS) {
+  if (!limit || limit <= 0) return 0;
+  const pct = (usage / limit) * 100;
+  return thresholds.filter((t) => pct >= t).reduce((a, b) => Math.max(a, b), 0);
+}

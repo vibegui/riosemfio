@@ -12,7 +12,8 @@
     "JUDGE_MODEL": "~typesafe/jev-latest", // OpenRouter Decisions model that scores every photo
     "CAPTION_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct", // Workers AI, Portuguese caption only
     "IMAGE_MODEL": "google/gemini-nano-banana-3", // OpenRouter model id
-    "ADMIN_EMAILS": "gui@deco.cx" // deco.chat identities allowed on /mcp (besides ADMIN_TOKEN)
+    "ADMIN_EMAILS": "gui@deco.cx", // deco.chat identities allowed on /mcp (besides ADMIN_TOKEN)
+    "ALERT_EMAIL": "gui@deco.cx" // gets one mail when the OpenRouter key crosses 80% and 95% of its limit
   },
   "assets": {
     "directory": "./public",
@@ -24,6 +25,7 @@
   ],
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "riosemfio-photos" }],
   "ai": { "binding": "AI" },
+  "send_email": [{ "name": "EMAIL" }], // Email Sending on riosemfio.com: spend alerts from alertas@riosemfio.com
   "images": { "binding": "IMAGES" }, // resizes originals to Jev's 1568 px limit
   "ratelimits": [
     { "name": "UPLOAD_LIMIT", "namespace_id": "4101", "simple": { "limit": 5, "period": 60 } },

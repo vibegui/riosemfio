@@ -1,5 +1,5 @@
 // Worker logic shared by the HTTP routes (src/index.ts) and the admin MCP (src/mcp.ts): budgets, AI calls, moderation.
-import { CAPTION_PROMPT, CRITIQUE_QUESTIONS, GENERATE_PROMPT, JUDGE_QUESTIONS, PROMPT_VERSION, fromCritique, type JevAnswers, RANK_SQL, dayKey, eligible, findImage, fromJev } from "./core";
+import { CAPTION_PROMPT, CRITIQUE_QUESTIONS, GENERATE_PROMPT, JUDGE_QUESTIONS, PROMPT_VERSION, SPEND_ALERTS, fromCritique, type JevAnswers, RANK_SQL, dayKey, eligible, findImage, fromJev, spendLevel } from "./core";
 
 export type Env = {
   DB: D1Database;
@@ -22,6 +22,8 @@ export type Env = {
   OPENROUTER_API_KEY?: string;
   ABACATEPAY_API_KEY?: string;
   ABACATEPAY_WEBHOOK_SECRET?: string; // same value as registered in AbacatePay → Webhooks
+  EMAIL?: SendEmail; // Cloudflare Email Sending (riosemfio.com), spend alerts only
+  ALERT_EMAIL?: string;
 };
 /** Atomically take one unit of a daily budget. false = budget spent, do nothing. */
 export async function take(env: Env, name: string, cap: number): Promise<boolean> {
@@ -191,6 +193,7 @@ export async function critique(env: Env, id: string): Promise<CritiqueResult> {
 
 /** Cron: finish stuck classifications, then generate the best-ranked photos within the daily cap. */
 export async function tick(env: Env) {
+  await checkSpend(env);
   // Pix charges live PIX_EXPIRES_S; a late transparent.completed still flips expired → paid.
   await env.DB.prepare("UPDATE donations SET status = 'expired' WHERE status = 'pending' AND created_at < ?")
     .bind(Date.now() - PIX_EXPIRES_S * 1000)
@@ -217,6 +220,49 @@ export async function tick(env: Env) {
   return { generated, candidates: top.results.length };
 }
 
+
+// ---------- OpenRouter spend (one GET per cron tick, no retries) ----------
+
+const SPEND_KEYS = ["or:usage_c", "or:limit_c", "or:at", "or:level"];
+
+export async function spend(env: Env) {
+  const rows = await env.DB.prepare(`SELECT k, n FROM counters WHERE k IN (${SPEND_KEYS.map(() => "?").join(",")})`).bind(...SPEND_KEYS).all<{ k: string; n: number }>();
+  const m: Record<string, number> = Object.fromEntries(rows.results.map((r) => [r.k, r.n]));
+  if (m["or:at"] === undefined) return null;
+  const usage_usd = m["or:usage_c"] / 100;
+  const limit_usd = m["or:limit_c"] ? m["or:limit_c"] / 100 : null; // 0 = key has no limit
+  return { usage_usd, limit_usd, pct: limit_usd ? +((usage_usd / limit_usd) * 100).toFixed(1) : null, at: m["or:at"], level: m["or:level"] ?? 0 };
+}
+
+/** Snapshot the project key's usage/limit; email once when it crosses a new SPEND_ALERTS level. Never throws. */
+export async function checkSpend(env: Env, thresholds = SPEND_ALERTS) {
+  if (!env.OPENROUTER_API_KEY) return null;
+  try {
+    const res = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`openrouter key ${res.status}`);
+    const { data } = (await res.json()) as { data: { usage: number; limit: number | null } };
+    const prev = (await spend(env))?.level ?? 0;
+    const level = spendLevel(data.usage, data.limit, thresholds);
+    const put = (k: string, n: number) => env.DB.prepare("INSERT INTO counters (k, n) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET n = excluded.n").bind(k, n);
+    // Level is stored before mailing: a failed send is not retried every hour.
+    await env.DB.batch([
+      put("or:usage_c", Math.round(data.usage * 100)),
+      put("or:limit_c", Math.round((data.limit ?? 0) * 100)),
+      put("or:at", Date.now()),
+      put("or:level", level),
+    ]);
+    const s = (await spend(env))!;
+    if (level > prev && env.EMAIL && env.ALERT_EMAIL) {
+      const text = `A chave OpenRouter do Rio sem Fio já gastou US$ ${s.usage_usd.toFixed(2)} de US$ ${s.limit_usd} (${s.pct}%).\nPassou de ${level}%. Para aumentar o limite: scripts/openrouter-key.sh ou openrouter.ai/settings/keys.\n\nAdmin: https://riosemfio.com/mcp`;
+      await env.EMAIL.send({ to: env.ALERT_EMAIL, from: { email: "alertas@riosemfio.com", name: "Rio sem Fio" }, subject: `Rio sem Fio: OpenRouter em ${level}% do limite`, text, html: `<pre style="font:14px system-ui">${text}</pre>` } as any)
+        .catch((e: unknown) => console.error("spend alert mail failed", String(e)));
+    }
+    return s;
+  } catch (e) {
+    console.error("checkSpend failed", String(e));
+    return null;
+  }
+}
 
 // ---------- admin (routes + MCP share these) ----------
 
@@ -245,6 +291,7 @@ export async function budgets(env: Env) {
     today: { gen: await used(env, "gen"), upload: await used(env, "upload"), critique: await used(env, "critique") },
     caps: { gen: Number(env.DAILY_GEN_CAP), upload: Number(env.DAILY_UPLOAD_CAP), critique: Number(env.DAILY_CRITIQUE_CAP ?? env.DAILY_GEN_CAP) },
     keys: { openrouter: !!env.OPENROUTER_API_KEY, abacatepay: !!env.ABACATEPAY_API_KEY },
+    openrouter: await spend(env), // the key's real usage vs its limit, refreshed hourly by the cron
   };
 }
 

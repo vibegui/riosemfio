@@ -39,6 +39,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:999px;
 .score i b{display:block;height:100%}
 .score span:last-child{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
 .caption{font-style:italic}
+.orwarn{color:#ff3d8b;font-weight:600}
 .why{font-size:13px;color:var(--lime)}.why.no{color:var(--sun)}
 .error{font-size:12px;color:var(--pink);overflow-wrap:anywhere}
 details{font-size:12px;color:var(--dim)}
@@ -222,6 +223,7 @@ async function loadAnalytics() {
   const pixSeries = r.series.map((d) => ({ day: d.day, pix_paid: d.pix_paid, pix_unpaid: Math.max(0, d.pix_created - d.pix_paid) }));
   const genSeries = r.series.map((d) => ({ day: d.day, generated: d.generated, gen_units: Math.max(0, d.gen_units - d.generated) }));
   $("analytics").replaceChildren(
+    orMeter(r.openrouter),
     h("div", "kpis", kpi(t.uploads, "envios (30d)"), kpi(t.generated, "geradas"), kpi(t.rejected, "rejeitadas"), kpi(t.failed, "falhas"),
       kpi(r.today.gen + "/" + r.caps.gen, "gerações hoje"), kpi(r.today.upload + "/" + r.caps.upload, "visão hoje"),
       kpi("US$ " + r.spend.usd.toFixed(2), "gasto estimado (" + r.spend.gen_units + " × US$ " + r.spend.per_image_usd + ")"),
@@ -232,6 +234,16 @@ async function loadAnalytics() {
     el("h2", "", "trocas antes/depois por dia · " + t.switches + " em 30d"), bars(r.series, [["switches", "#2ec4ff"]]),
     el("h2", "", "trocas por foto (todas as datas)"), switchTable(r.switch_photos),
     el("div", "note", "Gasto é estimativa: chamadas pagas tentadas × preço de lista, não a fatura do OpenRouter. Pix pago = confirmado pelo webhook da AbacatePay."));
+}
+
+/** Real OpenRouter key usage vs its limit (cron snapshot), with a warning from 80%. */
+function orMeter(o) {
+  if (!o) return el("div", "note", "OpenRouter: sem leitura ainda (o cron lê a cada hora)");
+  const m = Object.assign(el("meter"), { min: 0, max: o.limit_usd || 1, low: (o.limit_usd || 1) * 0.8, high: (o.limit_usd || 1) * 0.95, optimum: 0, value: o.usage_usd });
+  m.style.cssText = "width:100%;height:14px";
+  const usd = (v) => "US$ " + v.toFixed(2).replace(".", ",");
+  const txt = "OpenRouter: " + usd(o.usage_usd) + (o.limit_usd ? " de " + usd(o.limit_usd) + " (" + String(o.pct).replace(".", ",") + "%)" : " (sem limite)") + " · lido " + stamp(o.at);
+  return h("div", o.level ? "orwarn" : "", el("div", "", (o.level ? "atenção: passou de " + o.level + "% · " : "") + txt), m);
 }
 
 /** Per-photo switches: click a header to sort (desc). */
