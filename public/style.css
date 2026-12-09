@@ -197,6 +197,14 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .sub { color: var(--dim); margin: 0 0 18px; }
 .gallery { display: grid; gap: 22px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
 .card { margin: 0; background: #072a1f; border-radius: 22px; overflow: hidden; border: 3px solid var(--ink); }
+/* copy-link: on hover (desktop), always visible on touch screens */
+.card .copy-link { position: absolute; bottom: 10px; right: 10px; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 7px 11px;
+  border: 0; border-radius: 999px; background: rgba(6, 38, 28, 0.82); color: var(--ink); font: 600 13px/1 inherit; cursor: pointer;
+  opacity: 0; transition: opacity 0.15s; backdrop-filter: blur(4px); }
+.card .copy-link svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.card:hover .copy-link, .card .copy-link:focus-visible, .card .copy-link.done { opacity: 1; }
+.card .copy-link.done { background: var(--lime); color: #06261c; }
+@media (hover: none) { .card .copy-link { opacity: 1; } .card .copy-link span { display: none; } .card .copy-link.done span { display: inline; } }
 .card figcaption { padding: 12px 14px; display: flex; justify-content: space-between; gap: 10px; font-weight: 600; }
 .card .credit { display: block; padding: 0 14px 10px; font-size: 11px; opacity: 0.6; color: inherit; text-decoration: none; }
 .card .credit[href]:hover { opacity: 1; text-decoration: underline; }

@@ -121,6 +121,7 @@ function card(p, { eager = false } = {}) {
       <span class="bar"></span><span class="knob" aria-hidden="true"></span>
       <span class="lbl l1">antes</span><span class="lbl l2">depois</span>
       <span class="pop" aria-hidden="true">${HEART}</span>
+      <button type="button" class="copy-link" aria-label="Copiar link da foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg><span>Copiar link</span></button>
     </div>
     <div class="seg" role="group" aria-label="Ver foto">
       <button type="button" data-x="100">Antes</button><button type="button" data-x="0">Depois</button>
@@ -128,6 +129,15 @@ function card(p, { eager = false } = {}) {
     <figcaption><span class="cap"></span><span class="tags"></span>
       <button type="button" class="like" aria-pressed="false">${HEART}<span class="n"></span></button></figcaption>`;
   const id = encodeURIComponent(p.id);
+  const link = $(".copy-link", fig), label = $("span", link);
+  for (const t of ["pointerdown", "pointerup", "dblclick", "keydown"]) link.addEventListener(t, (e) => e.stopPropagation()); // not a slider tap
+  link.onclick = async () => {
+    const url = `${location.origin}/f/${id}`;
+    try { await navigator.clipboard.writeText(url); label.textContent = "Link copiado!"; link.classList.add("done"); }
+    catch { prompt("Copia o link:", url); }
+    setTimeout(() => ((label.textContent = "Copiar link"), link.classList.remove("done")), 2200);
+    trackShare(p.id);
+  };
   for (const [selector, version] of [[".before", "o"], [".after", "g"]]) {
     const img = $(selector, fig);
     if (eager) img.loading = "eager";
