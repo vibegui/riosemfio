@@ -36,9 +36,38 @@
   outline: 3px solid var(--sun);
   outline-offset: 4px;
 }
+.top-actions { display: flex; align-items: center; justify-self: end; gap: 10px; }
+.envios-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid #305249;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.envios-btn[hidden] { display: none; }
+.envios-btn:hover { border-color: var(--lime); }
+.envios-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.envios-count {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--lime);
+  color: #111;
+  font: 800 11.5px/19px "DM Sans", sans-serif;
+  text-align: center;
+}
 .top .header-pix {
   --pix-bg: #ff1975;
-  justify-self: end;
   min-height: 44px;
   padding-inline: 17px;
   background: var(--pix-bg);
@@ -190,11 +219,16 @@ main { max-width: none; padding: 0; }
 #galeria h2 { font-size: clamp(24px, 3.4vw, 40px); }
 
 @media (max-width: 380px) { .xs-hide { display: none; } }
+/* The Meus envios button takes the room " via Pix" had: keep the header on one row on phones. */
+@media (max-width: 440px) { .top-inner:has(#open-envios:not([hidden])) .xs-hide { display: none; } }
 @media (max-width: 670px) {
   .top { padding: 0 14px; }
   .top-inner { grid-template-columns: auto 1fr auto; gap: 8px; min-height: 60px; }
   .top-inner .brand img { height: 40px; width: auto; }
   .top-nav { justify-content: center; gap: clamp(12px, 4vw, 24px); font-size: 14px; }
+  .top-actions { gap: 8px; }
+  .envios-btn { width: 40px; height: 40px; }
+  .envios-btn svg { width: 20px; height: 20px; }
   .top .header-pix { --pix-bg: #d00f57; min-height: 40px; padding: 8px 12px; font-size: 14px; white-space: nowrap; }
   .hero { padding: 18px 18px 22px; }
   .hero .kicker { margin-bottom: 12px; padding: 3px 10px; }
