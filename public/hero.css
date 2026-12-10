@@ -249,12 +249,11 @@ main { max-width: none; padding: 0; }
   .upload-progress[data-state="generated"] .upload-steps { display: none; }
   .upload-action { min-height: 38px; padding: 0 14px; font-size: 14px; }
   #galeria { padding-top: 16px; }
-  #galeria h2 { font-size: 24px; }
-  #galeria .sub { margin-bottom: 10px; font-size: 13.5px; }
-  #galeria .sort { margin-bottom: 12px; }
+  #galeria .sort { display: grid; width: fit-content; margin: 0 auto 12px; }
   .hero-camera { transform: scale(.76); transform-origin: left center; }
   .page-content > section, #up { scroll-margin-top: 107px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hero .drop-in { transition: none; }
 }
+
