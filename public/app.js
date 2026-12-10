@@ -343,22 +343,33 @@ function showUploadThumbnail(url) {
   uploadThumbnail.hidden = !url;
 }
 
-function rememberPhoto(photo) {
+// This device's uploads, newest first: [{ id, at, seen?, dismissed? }]. The first one drives the chip.
+const PHOTOS_KEY = "riosemfio:photos";
+const MAX_PHOTOS = 50;
+function myPhotos() {
   try {
-    localStorage.setItem(PHOTO_STORAGE_KEY, JSON.stringify({ id: photo.id, seen: photo.seen }));
+    const list = JSON.parse(localStorage.getItem(PHOTOS_KEY));
+    if (Array.isArray(list)) return list.filter((p) => typeof p?.id === "string");
+    const old = JSON.parse(localStorage.getItem(PHOTO_STORAGE_KEY)); // before the list: one photo only
+    return typeof old?.id === "string" ? [{ id: old.id, at: Date.now(), seen: old.seen }] : [];
   } catch {
-    // A sessão atual continua funcionando quando o navegador bloqueia armazenamento.
+    return [];
   }
 }
 
-function savedPhoto() {
+function saveMyPhotos(list) {
+  list = list.slice(0, MAX_PHOTOS);
   try {
-    const photo = JSON.parse(localStorage.getItem(PHOTO_STORAGE_KEY));
-    return typeof photo?.id === "string" ? photo : null;
+    localStorage.setItem(PHOTOS_KEY, JSON.stringify(list));
+    localStorage.removeItem(PHOTO_STORAGE_KEY);
   } catch {
-    return null;
+    // A sessão atual continua funcionando quando o navegador bloqueia armazenamento.
   }
+  showEnviosButton(list);
 }
+
+const updateMyPhoto = (id, patch) => saveMyPhotos(myPhotos().map((p) => (p.id === id ? { ...p, ...patch } : p)));
+const forgetMyPhoto = (id) => saveMyPhotos(myPhotos().filter((p) => p.id !== id));
 
 /** Shrink to <=1600px JPEG in the browser: faster on 4G and cheaper for the vision model. */
 async function shrink(file) {
@@ -405,7 +416,7 @@ async function upload(file, location) {
     if (thumbnailUrl) URL.revokeObjectURL(thumbnailUrl);
     thumbnailUrl = nextThumbnail;
     trackedPhoto = { id: photo.id, seen: false, newUpload: true, status: "queued" };
-    rememberPhoto(trackedPhoto);
+    saveMyPhotos([{ id: photo.id, at: Date.now(), seen: false }, ...myPhotos().filter((p) => p.id !== photo.id)]);
     showUploadStatus("queued");
   } catch {
     showUploadStatus(trackedPhoto?.status || "error", "Não deu pra enviar a foto. Tenta de novo?");
@@ -459,10 +470,9 @@ async function pollPhoto(photo) {
   }
   const lastStatus = photo.status;
   photo.status = status;
-  // Shown once; the next visit starts clean instead of repeating a "não entrou".
-  if (status === "rejected" || status === "failed" || status === "missing") {
-    try { localStorage.removeItem(PHOTO_STORAGE_KEY); } catch {}
-  }
+  // Shown once; the next visit starts clean instead of repeating a "não entrou" (it stays in Meus envios).
+  if (status === "missing") forgetMyPhoto(photo.id);
+  else if (status === "rejected" || status === "failed") updateMyPhoto(photo.id, { dismissed: true });
   showUploadStatus(status, undefined, status === "failed" ? PHOTO_STATUS[lastStatus].step : undefined);
   // Pix only when the photo has to wait: while it's generating, the result is the moment.
   const waiting = (s) => s === "classified" || s === "later";
@@ -497,7 +507,7 @@ function displayStatus(data) {
 function showPhotoResult() {
   if (!readyPhoto || !showPhotoComparison(readyPhoto)) return;
   trackedPhoto.seen = true;
-  rememberPhoto(trackedPhoto);
+  updateMyPhoto(trackedPhoto.id, { seen: true });
 }
 
 function showPhotoComparison(photo) {
@@ -512,7 +522,19 @@ openResult.addEventListener("click", showPhotoResult);
 uploadAgain.addEventListener("click", () => {
   if (!fileInput.disabled) fileInput.click();
 });
-photoResult.addEventListener("close", () => openResult.focus({ preventScroll: true }));
+photoResult.addEventListener("close", () => {
+  (photoResult.returnTo || openResult).focus({ preventScroll: true });
+  photoResult.returnTo = null;
+});
+// Dismiss = hide the chip on this device (and on reload). Client-only: the photo keeps going on the server.
+$("#dismiss-upload").addEventListener("click", () => {
+  if (trackedPhoto) updateMyPhoto(trackedPhoto.id, { dismissed: true });
+  clearTimeout(pollTimer);
+  clearTimeout(pixTimer);
+  trackedPhoto = readyPhoto = null;
+  progress.hidden = true;
+  enviosButton.focus({ preventScroll: true });
+});
 progress.classList.toggle("page-hidden", document.hidden);
 document.addEventListener("visibilitychange", () => {
   progress.classList.toggle("page-hidden", document.hidden);
@@ -587,10 +609,95 @@ $("#pix-copy").addEventListener("click", async () => {
   $("#pix-copy").textContent = "Copiado! Agora cola no app do banco";
 });
 
+// ---------- Meus envios: this device's uploads, status fetched once per open (max 4 at a time) ----------
+const enviosButton = $("#open-envios");
+const envios = $("#envios");
+const enviosList = $("#envios-list");
+const ENVIO_STATUS = {
+  queued: "Analisando", classified: "Na fila", generating: "Tirando os fios", later: "Na fila pra amanhã",
+  generated: "Pronta", rejected: "Não deu dessa vez", failed: "Não deu dessa vez",
+};
+
+function showEnviosButton(list) {
+  enviosButton.hidden = !list.length;
+  $("#envios-count").textContent = list.length;
+  enviosButton.setAttribute("aria-label", `Meus envios (${list.length})`);
+}
+
+function envioItem(photo) {
+  const li = document.createElement("li");
+  li.className = "envio";
+  li.innerHTML = `<span class="upload-thumb envio-thumb"></span>
+    <div class="envio-copy"><p class="envio-status">Buscando…</p><p class="envio-date"></p></div>
+    <div class="envio-actions" hidden>
+      <button type="button" class="pill lime envio-see">Ver</button>
+      <button type="button" class="pill ghost envio-copy-link">Copiar link</button>
+    </div>`;
+  const at = new Date(photo.at);
+  $(".envio-date", li).textContent = Number.isNaN(at.getTime()) ? "" :
+    `Enviada ${at.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${at.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+  return li;
+}
+
+async function fillEnvio(li, photo) {
+  let data;
+  try {
+    const response = await fetch(`/api/photo/${encodeURIComponent(photo.id)}`, { cache: "no-store", signal: AbortSignal.timeout?.(8000) });
+    if (response.status === 404) data = { status: "removed" };
+    else if (response.ok) data = await response.json();
+  } catch {}
+  const status = displayStatus(data);
+  if (status === "missing") {
+    forgetMyPhoto(photo.id);
+    li.remove();
+    if (!enviosList.children.length) envios.close();
+    return;
+  }
+  li.dataset.status = status || "unknown";
+  $(".envio-status", li).textContent = ENVIO_STATUS[status] || "Não consegui ver agora";
+  if (status !== "generated") return;
+  const thumb = Object.assign(document.createElement("img"), { src: `/img/g/${encodeURIComponent(photo.id)}`, alt: "", loading: "lazy" });
+  thumb.onerror = () => thumb.remove();
+  $(".envio-thumb", li).append(thumb);
+  const actions = $(".envio-actions", li);
+  const copy = $(".envio-copy-link", li);
+  actions.hidden = false;
+  $(".envio-see", li).setAttribute("aria-label", `Ver antes e depois da foto ${$(".envio-date", li).textContent.toLowerCase()}`);
+  $(".envio-see", li).onclick = () => {
+    envios.close();
+    photoResult.returnTo = enviosButton;
+    showPhotoComparison({ ...data, id: photo.id });
+  };
+  copy.onclick = async () => {
+    const url = `${location.origin}/f/${encodeURIComponent(photo.id)}`;
+    try { await navigator.clipboard.writeText(url); copy.textContent = "Link copiado!"; }
+    catch { prompt("Copia o link:", url); }
+    setTimeout(() => (copy.textContent = "Copiar link"), 2200);
+    trackShare(photo.id);
+  };
+}
+
+async function openEnvios() {
+  if (envios.open) return;
+  const list = myPhotos();
+  const items = list.map(envioItem);
+  enviosList.replaceChildren(...items);
+  envios.showModal();
+  let next = 0;
+  const worker = async () => { while (next < list.length) { const i = next++; await fillEnvio(items[i], list[i]); } };
+  await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker));
+}
+enviosButton.addEventListener("click", openEnvios);
+envios.addEventListener("click", (e) => {
+  const r = envios.getBoundingClientRect(); // backdrop click: outside the box (padding is inside it)
+  if (e.target === envios && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) envios.close();
+});
+
 loadGallery();
-const previousPhoto = savedPhoto();
-if (previousPhoto) {
-  trackedPhoto = { ...previousPhoto, status: "queued" };
+showEnviosButton(myPhotos());
+const previousPhoto = myPhotos()[0];
+if (previousPhoto && !previousPhoto.dismissed) {
+  trackedPhoto = { id: previousPhoto.id, seen: previousPhoto.seen, status: "queued" };
   showUploadStatus("restoring");
   pollPhoto(trackedPhoto);
 }

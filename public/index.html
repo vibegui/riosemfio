@@ -28,7 +28,13 @@
       <a href="#sobre">Sobre</a>
       <a href="#galeria">Galeria</a>
     </nav>
-    <button class="pill pink header-pix" data-open-pix><span class="pix-symbol" aria-hidden="true"></span> Doar<span class="xs-hide"> via Pix</span></button>
+    <div class="top-actions">
+      <button type="button" id="open-envios" class="envios-btn" aria-label="Meus envios" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="13" height="13" rx="2.5"/><path d="M4 16V6.5A2.5 2.5 0 0 1 6.5 4H16"/><path d="M7.5 17.5l3.5-4 2.5 2.5 1.5-1.5 4.5 4"/></svg>
+        <span class="envios-count" id="envios-count" aria-hidden="true"></span>
+      </button>
+      <button class="pill pink header-pix" data-open-pix><span class="pix-symbol" aria-hidden="true"></span> Doar<span class="xs-hide"> via Pix</span></button>
+    </div>
   </div>
 </header>
 
@@ -98,6 +104,7 @@
         </footer>
       </dialog>
       <div class="upload-progress" id="upload-progress" hidden>
+        <button type="button" id="dismiss-upload" class="upload-dismiss" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
         <div class="upload-chip">
           <span class="upload-thumb" aria-hidden="true"><img id="upload-thumbnail" class="upload-thumbnail" alt="" hidden></span>
           <div class="upload-copy" role="status" aria-atomic="true">
@@ -183,6 +190,15 @@
     <a class="pill wa" data-share="wa" target="_blank" rel="noopener">WhatsApp</a>
     <button type="button" class="pill ghost" data-share="copy">Copiar link</button>
   </div>
+</dialog>
+
+<dialog id="envios" class="photo-result envios" aria-labelledby="envios-title">
+  <header class="photo-result-head">
+    <h2 id="envios-title">Meus envios</h2>
+    <form method="dialog"><button type="submit" class="photo-result-close" autofocus>Fechar</button></form>
+  </header>
+  <p class="sub">As fotos que você mandou deste aparelho.</p>
+  <ul id="envios-list" class="envios-list"></ul>
 </dialog>
 
 <dialog id="pix" class="pix" aria-labelledby="pix-t">
