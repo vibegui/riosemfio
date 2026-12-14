@@ -170,6 +170,7 @@ function photoCredit(photo) {
 const DOUBLE_MS = 200;
 function compare(fig, onDouble, onSwitch) {
   const ba = $(".ba", fig);
+  fitPhoto(ba);
   const btns = fig.querySelectorAll(".seg button");
   let x = 100; // start on "antes": the first tap reveals the transformation
   const set = (v, anim) => {

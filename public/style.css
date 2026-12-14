@@ -258,7 +258,9 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .empty { color: var(--dim); font-weight: 600; }
 
 /* before/after: "depois" sits on top, clipped from the left by --x (the % of "antes" showing) */
-.ba { --x: 100%; position: relative; aspect-ratio: 4 / 3; background: #000; touch-action: pan-y; cursor: ew-resize;
+/* --r = the photo's own width / height, set by fitPhoto() once it loads: the whole photo shows, never cropped.
+   Tall photos stop at --h, so they fit the screen, and sit centred in the card. */
+.ba { --x: 100%; --r: 1.3333; --h: 84svh; position: relative; aspect-ratio: var(--r); width: min(100%, calc(var(--h) * var(--r))); margin: 0 auto; background: #000; touch-action: pan-y; cursor: ew-resize;
   user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; outline: none; }
 .ba img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; pointer-events: none; }
 .ba .after { clip-path: inset(0 0 0 var(--x)); }
@@ -312,7 +314,7 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .photo-result-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .photo-result h2 { font-size: clamp(21px, 4.2vw, 38px); color: var(--lime); }
 .photo-result .sub { margin-bottom: 12px; }
-.photo-result .ba { width: 100%; height: min(52dvh, 460px); }
+.photo-result .ba { --h: min(52dvh, 460px); }
 .photo-result .ba .l2 { color: #111; }
 .share-lead { margin: 16px 0 8px; color: var(--dim); font-size: 15px; }
 .share { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -326,14 +328,10 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .fpage h1 { font: 900 clamp(26px, 6vw, 44px)/1.1 var(--display); color: var(--lime); margin: 8px 0 6px; letter-spacing: -.02em; }
 .fpage .card { margin-bottom: 16px; }
 .fpage .card .credit { padding-top: 0; }
-.fpage .ba { width: 100%; }
 .fcta { margin-top: 34px; padding: 22px; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 7px 7px 0 var(--pink); }
 .fcta h2 { margin: 0 0 6px; font: 900 24px/1.2 var(--display); }
 .fcta p { margin: 0 0 16px; color: var(--dim); }
 .fcta .pill, .fpage > .pill { display: inline-block; text-decoration: none; font-size: 16px; padding: 14px 22px; }
-@media (max-width: 540px) {
-  .photo-result .ba { height: auto; }
-}
 /* Meus envios: same box as the result modal, one row per upload. */
 .envios { width: min(560px, 100% - 24px); }
 .envios h2 { font-size: clamp(21px, 4.2vw, 30px); }

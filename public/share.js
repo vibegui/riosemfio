@@ -50,10 +50,19 @@ function shareBar(el, id) {
   };
 }
 
+/** Give the frame the photo's own proportions (see .ba in style.css); 4:3 until it loads. */
+function fitPhoto(ba) {
+  const img = ba.querySelector(".before");
+  const fit = () => img.naturalWidth && ba.style.setProperty("--r", img.naturalWidth / img.naturalHeight);
+  if (img.complete) fit();
+  img.addEventListener("load", fit, { once: true });
+}
+
 /** Minimal before/after for /f/:id: drag, tap to flip, Antes/Depois buttons, arrow keys. (The home page has its own, with likes.) */
 function baSlider(fig) {
   const ba = fig.querySelector(".ba");
   const after = fig.querySelector(".after");
+  fitPhoto(ba);
   after.decode().catch(() => {}); // "depois" starts clipped: decode it now so the first tap reveals a ready image
   const btns = fig.querySelectorAll(".seg button");
   let x = 100, start = null, dragging = false;
