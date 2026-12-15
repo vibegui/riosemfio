@@ -97,6 +97,10 @@
 main { max-width: none; padding: 0; }
 .page-content { max-width: 1100px; margin-inline: auto; padding-inline: 18px; }
 .page-content > section, #up { scroll-margin-top: 96px; }
+@media (prefers-reduced-motion: no-preference) {
+  /* The gallery starts at a stable position. "Sobre" moves as lazy photos load above it. */
+  html:has(#galeria:target) { scroll-behavior: smooth; }
+}
 .hero {
   position: relative;
   isolation: isolate;
@@ -251,7 +255,14 @@ main { max-width: none; padding: 0; }
   #galeria { padding-top: 16px; }
   #galeria .sort { display: grid; width: fit-content; margin: 0 auto 12px; }
   .hero-camera { transform: scale(.76); transform-origin: left center; }
-  .page-content > section, #up { scroll-margin-top: 107px; }
+  .page-content > section, #up { scroll-margin-top: 77px; }
+}
+@media (max-width: 350px) {
+  .top { padding-inline: 8px; }
+  .top-inner { gap: 5px; }
+  .top-inner .brand img { height: 32px; }
+  .top-nav { gap: 8px; }
+  .top .header-pix { padding-inline: 9px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hero .drop-in { transition: none; }

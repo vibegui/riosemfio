@@ -201,24 +201,39 @@ function compare(fig, onDouble, onSwitch) {
   let start = null, dragging = false, dragFrom = 100, tapTimer = 0, second = false;
   const at = (e) => ((e.clientX - ba.getBoundingClientRect().left) / ba.clientWidth) * 100;
   ba.addEventListener("pointerdown", (e) => {
-    if (e.button) return;
-    start = e.clientX;
+    if (e.button || !e.isPrimary) return;
+    start = { id: e.pointerId, x: e.clientX, y: e.clientY };
     dragging = false;
-    if (tapTimer) (clearTimeout(tapTimer), (tapTimer = 0), (second = true)); // second touch: no flip
+    second = !!tapTimer;
+    if (second) (clearTimeout(tapTimer), (tapTimer = 0)); // second touch: no flip
   });
   ba.addEventListener("pointermove", (e) => {
-    if (start === null) return;
-    if (!dragging && Math.abs(e.clientX - start) < 6) return;
-    if (!dragging) (dragging = true), (second = false), (dragFrom = x), ba.setPointerCapture(e.pointerId), ba.classList.add("drag");
+    if (start?.id !== e.pointerId) return;
+    if (!dragging) {
+      // A scroll can drift sideways before the browser sends pointercancel.
+      const dx = Math.abs(e.clientX - start.x), dy = Math.abs(e.clientY - start.y);
+      if (Math.max(dx, dy) < 6) return;
+      if (dy >= dx) {
+        start = null;
+        return;
+      }
+      dragging = true;
+      dragFrom = x;
+      ba.setPointerCapture(e.pointerId);
+      ba.classList.add("drag");
+    }
     set(at(e));
   });
   const end = (e) => {
-    if (start !== null && !dragging && e.type === "pointerup") {
-      if (second) (second = false), onDouble?.();
+    if (start?.id !== e.pointerId) return;
+    if (dragging) {
+      if (e.type === "pointercancel") set(dragFrom);
+      else if (Math.abs(x - dragFrom) >= 10) commit(); // tiny drags never count
+    } else if (e.type === "pointerup") {
+      if (second) onDouble?.();
       else if (!onDouble) flip().then(commit);
       else tapTimer = setTimeout(() => ((tapTimer = 0), flip().then(commit)), DOUBLE_MS);
     }
-    if (dragging && Math.abs(x - dragFrom) >= 10) commit(); // tiny drags never count
     start = null;
     dragging = false;
     ba.classList.remove("drag");
