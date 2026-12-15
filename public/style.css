@@ -253,6 +253,7 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .sort button[aria-pressed="true"] { background: var(--lime); color: #0a3b2c; }
 .sort button:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
 @media (max-width: 420px) { .sort { gap: 2px; } .sort button { padding: 0 11px; font-size: 14px; white-space: nowrap; } }
+@media (max-width: 374px) { .sort button { padding-inline: 4px; font-size: 13px; } }
 .more:not([hidden]) { display: block; margin: 22px auto 0; }
 .more:disabled { opacity: .6; }
 .empty { color: var(--dim); font-weight: 600; }
@@ -260,7 +261,7 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 /* before/after: "depois" sits on top, clipped from the left by --x (the % of "antes" showing) */
 /* --r = the photo's own width / height, set by fitPhoto() once it loads: the whole photo shows, never cropped.
    Tall photos stop at --h, so they fit the screen, and sit centred in the card. */
-.ba { --x: 100%; --r: 1.3333; --h: 84svh; position: relative; aspect-ratio: var(--r); width: min(100%, calc(var(--h) * var(--r))); margin: 0 auto; background: #000; touch-action: pan-y; cursor: ew-resize;
+.ba { --x: 100%; --r: 1.3333; --h: 84svh; position: relative; aspect-ratio: var(--r); width: min(100%, calc(var(--h) * var(--r))); margin: 0 auto; background: #000; touch-action: pan-y pinch-zoom; cursor: ew-resize;
   user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; outline: none; }
 .ba img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; pointer-events: none; }
 .ba .after { clip-path: inset(0 0 0 var(--x)); }
