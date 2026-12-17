@@ -143,6 +143,8 @@ function card(p, { eager = false } = {}) {
     if (eager) img.loading = "eager";
     img.src = `/img/${version}/${id}`;
   }
+  const before = $(".before", fig); // the feed post takes its photo's width (.gallery .card in style.css)
+  before.addEventListener("load", () => fig.style.setProperty("--r", before.naturalWidth / before.naturalHeight), { once: true });
   $(".cap", fig).textContent = p.caption || "Rio de Janeiro";
   if (p.score_wires != null) $(".tags", fig).textContent = `fio ${p.score_wires}/10`;
   const credit = photoCredit(p);
