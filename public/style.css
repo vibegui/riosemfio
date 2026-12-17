@@ -216,8 +216,8 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 
 .gallery-wrap { padding: 30px 0; border-top: 3px dashed color-mix(in srgb, var(--lime) 40%, transparent); }
 .sub { color: var(--dim); margin: 0 0 18px; }
-/* One photo per row, like a feed; 820px keeps a 4:3 photo inside a laptop screen. */
-.gallery { display: grid; gap: 44px; grid-template-columns: minmax(0, 1fr); max-width: 820px; margin: 0 auto; }
+/* One photo per row, like a feed. */
+.gallery { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); max-width: 600px; margin: 0 auto; }
 .card { margin: 0; background: #072a1f; border-radius: 10px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); }
 /* copy-link: on hover (desktop), always visible on touch screens */
 .card .copy-link { position: absolute; bottom: 10px; right: 10px; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 7px 11px;
@@ -257,30 +257,22 @@ h2 { font: 900 clamp(30px, 7vw, 56px)/1 var(--display); letter-spacing: -.03em; 
 .more:not([hidden]) { display: block; margin: 22px auto 0; }
 .more:disabled { opacity: .6; }
 .empty { color: var(--dim); font-weight: 600; }
-/* Feed post, Instagram style: no box around it; photo, then one action row (like, wire score, antes/depois),
-   then the caption. The post is as wide as its photo (--r copied onto the card by card() in app.js), so the row
-   lines up under tall photos too. figcaption is display: contents so its pieces sit on the card's grid. */
-.gallery .card { --r: 1.3333; width: min(100%, calc(84svh * var(--r))); justify-self: center;
-  display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; column-gap: 10px;
-  background: none; border: 0; border-radius: 0; overflow: visible; }
-.gallery .card > .ba { grid-column: 1 / -1; width: 100%; border-radius: 10px; overflow: hidden; }
+/* Feed post, Instagram style: one card per photo (the base .card box), all the same width. Photo on top, then one
+   action row (like, wire score, antes/depois), then the caption. figcaption is display: contents so its pieces sit
+   on the card's grid. Tall photos stop at --h and sit centred on black: border-image's outset paints the black
+   sideways out to the card edges (clipped by overflow: hidden) without touching the photo's own box. */
+.gallery .card { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; column-gap: 10px;
+  padding-bottom: 12px; border-color: color-mix(in srgb, var(--ink) 14%, transparent); }
+.gallery .card > .ba { grid-column: 1 / -1; border-image: conic-gradient(#000 0 0) fill 0 / / 0 100vw; }
 .gallery .card figcaption { display: contents; }
-.gallery .card .like { grid-row: 2; grid-column: 1; height: 44px; margin: 6px 0 0 -10px; padding: 0 10px; border: 0; font-size: 16px; }
+.gallery .card .like { grid-row: 2; grid-column: 1; height: 44px; margin: 6px 0 0 4px; padding: 0 10px; border: 0; font-size: 16px; }
 .gallery .card .like svg { width: 26px; height: 26px; }
 .gallery .card .like:hover { color: var(--pink); }
 .gallery .card .tags { grid-row: 2; grid-column: 2; margin-top: 6px; color: var(--dim); font-weight: 600; }
-.gallery .card .seg { grid-row: 2; grid-column: 4; margin: 6px 0 0; padding: 3px; background: none; }
+.gallery .card .seg { grid-row: 2; grid-column: 4; margin: 6px 12px 0 0; padding: 3px; background: none; }
 .gallery .card .seg button { height: 34px; padding: 0 14px; font-size: 14px; }
-.gallery .card .cap { grid-row: 3; grid-column: 1 / -1; margin-top: 2px; font-size: 16px; font-weight: 500; line-height: 1.4; text-wrap: pretty; }
-.gallery .card .credit { grid-column: 1 / -1; padding: 4px 0 0; }
-/* Phones: the photo runs edge to edge, the text keeps the page margin. */
-@media (max-width: 540px) {
-  .gallery .card { width: auto; justify-self: stretch; margin: 0 -18px; padding-bottom: 2px; }
-  .gallery .card > .ba { width: min(100%, calc(var(--h) * var(--r))); border-radius: 0; }
-  .gallery .card .like { margin-left: 8px; }
-  .gallery .card .seg { margin-right: 18px; }
-  .gallery .card .cap, .gallery .card .credit { padding-inline: 18px; }
-}
+.gallery .card .cap { grid-row: 3; grid-column: 1 / -1; margin-top: 2px; padding-inline: 14px; font-size: 16px; font-weight: 500; line-height: 1.4; text-wrap: pretty; }
+.gallery .card .credit { grid-column: 1 / -1; padding: 4px 14px 0; }
 
 /* before/after: "depois" sits on top, clipped from the left by --x (the % of "antes" showing) */
 /* --r = the photo's own width / height, set by fitPhoto() once it loads: the whole photo shows, never cropped.
